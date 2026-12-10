@@ -1,0 +1,269 @@
+{
+  "info": {
+    "_postman_id": "9b9bbd54-4c83-4e51-a3c1-foody-auth-phase4",
+    "name": "Foody - Authentication, Profile, and Friendships",
+    "description": "Phase 4 account smoke/regression requests plus Phase 5 friendship workflow examples. The API stores access and refresh JWTs in HTTP-only cookies. Call Bootstrap CSRF before login or any unsafe cookie-authenticated request. Set resetUid, resetToken, receiverId, friendshipId, expiredAccessToken, and revokedRefreshToken only when exercising the corresponding flows.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:8000/api/v1" },
+    { "key": "email", "value": "postman.foody@example.com" },
+    { "key": "password", "value": "Foody-Postman-Password-123!" },
+    { "key": "newPassword", "value": "Foody-Postman-New-Password-456!" },
+    { "key": "badPassword", "value": "definitely-not-the-password" },
+    { "key": "csrfToken", "value": "" },
+    { "key": "searchQuery", "value": "friend" },
+    { "key": "receiverId", "value": "replace-with-user-uuid" },
+    { "key": "friendshipId", "value": "replace-with-friendship-uuid" },
+    { "key": "resetUid", "value": "replace-with-uid-from-reset-email" },
+    { "key": "resetToken", "value": "replace-with-token-from-reset-email" },
+    { "key": "expiredAccessToken", "value": "replace-with-expired-access-token" },
+    { "key": "revokedRefreshToken", "value": "" },
+    { "key": "accessCookieName", "value": "foody_access" },
+    { "key": "refreshCookieName", "value": "foody_refresh" }
+  ],
+  "item": [
+    {
+      "name": "Public account endpoints",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Person\",\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/accounts/register/",
+            "description": "Creates a user. Password is write-only and is never returned."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('register returns 201', function () { pm.response.to.have.status(201); });", "pm.test('registration does not expose password', function () { pm.expect(pm.response.json().data).to.not.have.property('password'); });" ] } } ]
+        },
+        {
+          "name": "Duplicate registration is rejected",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Duplicate Person\",\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/accounts/register/"
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('duplicate registration returns 400', function () { pm.response.to.have.status(400); });", "pm.test('duplicate registration uses standard error envelope', function () { pm.expect(pm.response.json().success).to.eql(false); });" ] } } ]
+        },
+        {
+          "name": "Bootstrap CSRF token",
+          "request": { "method": "GET", "url": "{{baseUrl}}/accounts/csrf/", "description": "Returns the browser-readable CSRF token. Send it as X-CSRFToken on unsafe requests." },
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('csrf bootstrap returns 200', function () { pm.response.to.have.status(200); });", "pm.collectionVariables.set('csrfToken', body.data.csrf_token);" ] } } ]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/accounts/login/",
+            "description": "Sets HTTP-only access and refresh cookies. Postman must have cookie persistence enabled."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('login returns 200', function () { pm.response.to.have.status(200); });", "pm.test('login response contains no token material', function () { const data = pm.response.json().data; pm.expect(data).to.not.have.property('access'); pm.expect(data).to.not.have.property('refresh'); });" ] } } ]
+        },
+        {
+          "name": "Invalid credentials",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{badPassword}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/accounts/login/"
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('invalid credentials return 401', function () { pm.response.to.have.status(401); });", "pm.test('invalid credentials are generic', function () { pm.expect(pm.response.json().error.message).to.not.contain('does not exist'); });" ] } } ]
+        },
+        {
+          "name": "Forgot password",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/accounts/password/forgot/",
+            "description": "Always returns the same success message for known and unknown emails."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('forgot password returns generic 200', function () { pm.response.to.have.status(200); });" ] } } ]
+        },
+        {
+          "name": "Reset password with valid token",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"uid\": \"{{resetUid}}\",\n  \"token\": \"{{resetToken}}\",\n  \"new_password\": \"{{newPassword}}\",\n  \"new_password_confirmation\": \"{{newPassword}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/accounts/password/reset/",
+            "description": "Populate resetUid and resetToken from a test email before running. Django reset tokens are time-limited and one-time use."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('valid reset token returns 200', function () { pm.response.to.have.status(200); });" ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "Authenticated profile and session endpoints",
+      "item": [
+        {
+          "name": "Verify authentication",
+          "request": { "method": "GET", "url": "{{baseUrl}}/accounts/verify/", "description": "Uses the access-token cookie." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('verify returns 200', function () { pm.response.to.have.status(200); });", "pm.test('verify returns safe user data', function () { pm.expect(pm.response.json().data).to.not.have.property('password'); });" ] } } ]
+        },
+        {
+          "name": "Get profile",
+          "request": { "method": "GET", "url": "{{baseUrl}}/accounts/profile/" },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('profile retrieval returns 200', function () { pm.response.to.have.status(200); });", "pm.test('profile does not expose protected fields', function () { const data = pm.response.json().data; pm.expect(data).to.not.have.property('is_staff'); pm.expect(data).to.not.have.property('is_superuser'); pm.expect(data).to.not.have.property('password'); });" ] } } ]
+        },
+        {
+          "name": "Update profile",
+          "request": {
+            "method": "PATCH",
+            "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Updated Person\",\n  \"email\": \"attacker@example.com\",\n  \"is_staff\": true\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/accounts/profile/",
+            "description": "Email and administrative fields are intentionally ignored/read-only; only supported profile fields change."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('profile update returns 200', function () { pm.response.to.have.status(200); });", "pm.test('profile update does not echo protected fields', function () { pm.expect(pm.response.json().data).to.not.have.property('is_staff'); });" ] } } ]
+        },
+        {
+          "name": "Change password",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"new_password\": \"{{newPassword}}\",\n  \"new_password_confirmation\": \"{{newPassword}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/accounts/password/change/",
+            "description": "Requires the current password. Success revokes outstanding refresh tokens and clears auth cookies."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('password change returns 200', function () { pm.response.to.have.status(200); });", "pm.collectionVariables.set('password', pm.collectionVariables.get('newPassword'));" ] } } ]
+        },
+        {
+          "name": "Refresh token",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
+            "url": "{{baseUrl}}/accounts/refresh/",
+            "description": "Rotates the refresh cookie and blacklists the submitted refresh token."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('refresh returns 200', function () { pm.response.to.have.status(200); });" ] } } ]
+        },
+        {
+          "name": "Refresh with revoked token",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "X-CSRFToken", "value": "{{csrfToken}}" }, { "key": "Cookie", "value": "{{refreshCookieName}}={{revokedRefreshToken}}" } ],
+            "url": "{{baseUrl}}/accounts/refresh/",
+            "description": "Set revokedRefreshToken to the refresh token submitted before a successful rotation."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('revoked refresh token returns 401', function () { pm.response.to.have.status(401); });" ] } } ]
+        },
+        {
+          "name": "Verify with expired access token",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "Cookie", "value": "{{accessCookieName}}={{expiredAccessToken}}" } ],
+            "url": "{{baseUrl}}/accounts/verify/",
+            "description": "Set expiredAccessToken to a known expired JWT before running."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('expired access token returns 401', function () { pm.response.to.have.status(401); });" ] } } ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
+            "url": "{{baseUrl}}/accounts/logout/",
+            "description": "Blacklists the refresh token and expires both auth cookies."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('logout returns 200', function () { pm.response.to.have.status(200); });" ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "Friendship workflow",
+      "description": "Phase 5 examples. Run Search users and Send friend request while authenticated. Acceptance/rejection requires the receiver's authenticated session. Every unsafe cookie-authenticated request requires the CSRF header.",
+      "item": [
+        {
+          "name": "Search users",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/users/search/?q={{searchQuery}}",
+            "description": "Searches active users by name or email and returns only public profile fields. Copy a result id to receiverId when needed."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('user search returns 200', function () { pm.response.to.have.status(200); });", "const results = pm.response.json().data.results;", "if (results.length) { pm.collectionVariables.set('receiverId', results[0].id); }", "pm.test('search results do not expose email', function () { results.forEach(function (item) { pm.expect(item).to.not.have.property('email'); }); });" ] } } ]
+        },
+        {
+          "name": "Send friend request",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"receiver_id\": \"{{receiverId}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/friend-requests/",
+            "description": "Creates a pending request. Duplicate, reverse-pending, and already-accepted relationships return 409."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('send friend request returns 201', function () { pm.response.to.have.status(201); });", "pm.collectionVariables.set('friendshipId', pm.response.json().data.id);" ] } } ]
+        },
+        {
+          "name": "List received pending requests",
+          "request": { "method": "GET", "url": "{{baseUrl}}/friend-requests/?direction=received", "description": "Lists only pending requests where the authenticated user is the receiver." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('received requests returns 200', function () { pm.response.to.have.status(200); });" ] } } ]
+        },
+        {
+          "name": "List sent pending requests",
+          "request": { "method": "GET", "url": "{{baseUrl}}/friend-requests/?direction=sent", "description": "Lists only pending requests sent by the authenticated user." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('sent requests returns 200', function () { pm.response.to.have.status(200); });" ] } } ]
+        },
+        {
+          "name": "List accepted friends",
+          "request": { "method": "GET", "url": "{{baseUrl}}/friends/", "description": "Returns accepted friends in either sender/receiver direction with public profiles and friendship timestamps." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('friends list returns 200', function () { pm.response.to.have.status(200); });" ] } } ]
+        },
+        {
+          "name": "Accept friend request",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
+            "url": "{{baseUrl}}/friend-requests/{{friendshipId}}/accept/",
+            "description": "Run while authenticated as the original receiver. The sender or unrelated users receive 403; repeated decisions receive 409."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('accept request returns 200', function () { pm.response.to.have.status(200); });", "pm.test('request is accepted', function () { pm.expect(pm.response.json().data.status).to.eql('accepted'); });" ] } } ]
+        },
+        {
+          "name": "Reject friend request",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
+            "url": "{{baseUrl}}/friend-requests/{{friendshipId}}/reject/",
+            "description": "Run while authenticated as the original receiver of a pending request."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('reject request returns 200', function () { pm.response.to.have.status(200); });", "pm.test('request is rejected', function () { pm.expect(pm.response.json().data.status).to.eql('rejected'); });" ] } } ]
+        },
+        {
+          "name": "Remove accepted friendship",
+          "request": {
+            "method": "DELETE",
+            "header": [ { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
+            "url": "{{baseUrl}}/friends/{{friendshipId}}/",
+            "description": "Run while authenticated as either participant of an accepted friendship. The relationship is removed, but both accounts remain."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('remove friendship returns 200', function () { pm.response.to.have.status(200); });", "pm.test('remove friendship uses success envelope', function () { pm.expect(pm.response.json().success).to.eql(true); });" ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "Unauthorized access",
+      "item": [
+        {
+          "name": "Profile without authentication",
+          "request": { "method": "GET", "url": "{{baseUrl}}/accounts/profile/", "description": "Run with auth cookies cleared. Private endpoints must return 401." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('unauthorized profile returns 401', function () { pm.response.to.have.status(401); });" ] } } ]
+        },
+        {
+          "name": "Login without CSRF",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/accounts/login/"
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('missing login CSRF returns 403', function () { pm.response.to.have.status(403); });", "pm.test('CSRF internals are not exposed', function () { pm.expect(pm.response.text()).to.not.contain('CSRF Failed'); });" ] } } ]
+        }
+      ]
+    }
+  ]
+}

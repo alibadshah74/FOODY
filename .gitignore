@@ -17,13 +17,20 @@ ENV/
 pip-wheel-metadata/
 *.egg-info/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
 .coverage
+.coverage.*
 htmlcov/
 
 # Django runtime output
 db.sqlite3
+*.sqlite3
 backend/media/
 backend/staticfiles/
+*.log
 
 # Node and Vite
 node_modules/

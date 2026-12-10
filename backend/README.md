@@ -1,0 +1,143 @@
+# Foody backend
+
+The backend is a Django 5.2 and Django REST Framework application using PostgreSQL. It contains the custom user model, account registration/login, shared API infrastructure, and versioned API documentation. Domain business logic is implemented incrementally.
+
+## Requirements
+
+- Python 3.12+
+- PostgreSQL 14+ (local or hosted)
+- Network access to the configured PostgreSQL server
+
+## Environment setup
+
+From the repository root:
+
+```powershell
+cd backend
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements\base.txt
+Copy-Item .env.example .env
+```
+
+Edit `.env` and replace every placeholder with local or deployment-specific values. Real `.env` files are ignored by Git; only `.env.example` is committed. Do not put credentials in source code, documentation, or logs.
+
+Required settings include:
+
+- `DJANGO_SECRET_KEY`
+- `DJANGO_DEBUG`
+- `DJANGO_ALLOWED_HOSTS`
+- `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`
+- `DB_SSLMODE`
+- `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS`
+- `DJANGO_PASSWORD_RESET_FRONTEND_URL` should point to the frontend route that accepts `uid` and `token` query parameters.
+
+`DJANGO_API_DOCS_ENABLED` controls the interactive API documentation. It should be `True` for local development. It defaults to `False` when `DJANGO_DEBUG=False`; production documentation should only be enabled behind an appropriate deployment access control.
+
+## PostgreSQL configuration
+
+The configured database engine is always PostgreSQL; there is no SQLite fallback. For local PostgreSQL, use values such as:
+
+```env
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_SSLMODE=prefer
+```
+
+Hosted providers commonly require `DB_SSLMODE=require` or `verify-full`. Set `DB_SSLROOTCERT` when certificate verification requires a provider CA certificate. Invalid, missing, or placeholder database settings fail during Django startup.
+
+Verify connectivity without changing the database:
+
+```powershell
+python manage.py shell -c "from django.db import connection; connection.ensure_connection(); print('PostgreSQL connection OK')"
+```
+
+## Migrations
+
+Inspect migration state before applying changes:
+
+```powershell
+python manage.py showmigrations
+python manage.py makemigrations --check
+python manage.py migrate --plan
+```
+
+After confirming the target PostgreSQL database and migration plan, apply migrations:
+
+```powershell
+python manage.py migrate
+```
+
+Never reset, flush, or delete an existing database automatically. The custom user model is configured as `accounts.User` before initial migrations.
+
+## Checks, tests, and startup
+
+```powershell
+python manage.py check
+python manage.py check --deploy
+python manage.py test
+python manage.py runserver 127.0.0.1:8000
+```
+
+The frontend development server is normally available at `http://localhost:5173`. The backend remains independently runnable at `http://127.0.0.1:8000`.
+
+## API documentation
+
+Documentation is versioned with the API:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `/api/v1/schema/` | OpenAPI 3 schema, JSON or YAML depending on `Accept` header |
+| `/api/v1/docs/` | Swagger UI |
+| `/api/v1/redoc/` | ReDoc |
+| `/api/v1/health/` | Lightweight process health check |
+| `/api/v1/readiness/` | PostgreSQL readiness check |
+| `/api/v1/accounts/register/` | Create a Foody account |
+| `/api/v1/accounts/login/` | Authenticate and issue JWT cookies |
+| `/api/v1/accounts/password/forgot/` | Request a generic password-reset email response |
+| `/api/v1/accounts/password/reset/` | Consume a time-limited password-reset token |
+| `/api/v1/accounts/password/change/` | Change the authenticated user's password |
+| `/api/v1/accounts/profile/` | Retrieve or update the authenticated user's profile |
+| `/api/v1/accounts/refresh/` | Rotate the refresh token and issue a new access token |
+| `/api/v1/accounts/verify/` | Verify the current access-token session |
+| `/api/v1/accounts/logout/` | Revoke the refresh token and clear auth cookies |
+| `/api/v1/accounts/csrf/` | Bootstrap a browser CSRF token |
+| `/api/v1/users/search/` | Search active users by name or email |
+| `/api/v1/friend-requests/` | Send or list friend requests |
+| `/api/v1/friend-requests/{id}/accept/` | Accept a pending request as its receiver |
+| `/api/v1/friend-requests/{id}/reject/` | Reject a pending request as its receiver |
+| `/api/v1/friends/` | List accepted friends |
+| `/api/v1/friends/{id}/` | Remove an accepted friendship |
+
+The current OpenAPI document describes the health, readiness, account, user-search, and friendship response envelopes. Friendship workflow details, status transitions, error cases, and group participant eligibility are documented in [`FRIENDSHIPS.md`](FRIENDSHIPS.md). Login and refresh return safe user data while access and refresh JWTs are set in HTTP-only cookies. Logout revokes the refresh token and clears both cookies; an already-issued short-lived access token can remain valid until its expiry, so clients should stop using the session immediately after logout and rely on verification for restoration.
+
+Cookie-authenticated state-changing requests require a CSRF token. Browser clients should first call `/api/v1/accounts/csrf/`, read the returned token (the CSRF cookie is intentionally not HTTP-only), and send it in the `X-CSRFToken` header for login, logout, refresh, password changes, profile updates, friend-request decisions, and friendship removal. DRF defaults to `IsAuthenticated`; only the documented registration, recovery, CSRF bootstrap, health/readiness, login, refresh, and logout endpoints explicitly opt into public access.
+
+The OpenAPI document advertises the `CookieJWTAuth` cookie security scheme, request and response envelopes, and the required `X-CSRFToken` header on unsafe cookie-authenticated operations. Generate and validate it with:
+
+```powershell
+python manage.py spectacular --file .python-temp\foody-schema.yml --validate
+```
+
+The importable Postman collection is [`docs/postman/foody-auth-profile.postman_collection.json`](../docs/postman/foody-auth-profile.postman_collection.json). Set its `baseUrl`, run the CSRF bootstrap before login, and populate `resetUid`, `resetToken`, `receiverId`, `friendshipId`, and any expired-token variables only when testing those flows. The collection includes Phase 5 friendship request, decision, listing, and removal examples; acceptance and rejection examples require logging in as the request receiver. Postman execution was not treated as verified unless run against a configured backend server; the Django suite remains the authoritative automated API verification.
+
+## Password recovery and email
+
+Password recovery is available through the three password endpoints above. A forgot-password request always returns the same successful response whether or not an active account matches the email, preventing account enumeration. Reset links use Django's `PasswordResetTokenGenerator`, expire after `DJANGO_PASSWORD_RESET_TIMEOUT_SECONDS` (one hour by default), and become invalid immediately after use. Successful password changes and resets blacklist all outstanding refresh tokens, invalidate existing access-token sessions, and clear the browser auth cookies.
+
+Email delivery uses Django's configurable email backend. Local DEBUG development defaults to the console backend. For SMTP or a provider backend, set `DJANGO_EMAIL_BACKEND`, `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_EMAIL_USE_TLS` or `DJANGO_EMAIL_USE_SSL`, `DJANGO_EMAIL_TIMEOUT_SECONDS`, and `DJANGO_DEFAULT_FROM_EMAIL`. Set `DJANGO_PASSWORD_RESET_FRONTEND_URL` to the HTTPS frontend reset route in deployed environments; the backend appends `uid` and `token` query parameters. Email bodies contain the reset link, but passwords and reset tokens are never written to application logs.
+
+Validate the generated schema from the backend virtual environment:
+
+```powershell
+python manage.py spectacular --file schema.yml --validate
+```
+
+The generated `schema.yml` is a temporary artifact and should not be committed unless the project later adopts a versioned schema workflow.
+
+## Security and deployment notes
+
+For production, use `DJANGO_DEBUG=False`, HTTPS CORS/CSRF origins, secure cookies, a positive HSTS duration, and a properly protected secret. If TLS is terminated by a trusted reverse proxy, configure `DJANGO_USE_X_FORWARDED_PROTO=True` only when that proxy overwrites and protects the header.
+
+Interactive documentation is intentionally fail-closed in production by default. If it is enabled, protect it at the reverse proxy or deployment layer.

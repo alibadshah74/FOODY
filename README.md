@@ -32,7 +32,7 @@ Foody/
 └── docs/
 ```
 
-The project currently contains setup and configuration only. Authentication, friendships, groups, rotations, transactions, and database models are intentionally not implemented yet.
+The project currently contains the initial account registration/login flow plus setup and configuration. Friendships, groups, rotations, transactions, and their domain workflows are implemented incrementally.
 
 ## Frontend setup
 
@@ -55,7 +55,7 @@ npm run build
 
 ## Backend setup
 
-Requirements: Python 3.12+ and a running PostgreSQL instance.
+Requirements: Python 3.12+, PostgreSQL, and network access to the configured PostgreSQL server.
 
 Create and activate a virtual environment from the repository root:
 
@@ -70,28 +70,50 @@ Copy-Item .env.example .env
 
 Open `backend/.env` and replace the placeholder database values and development secret with local values. Then start Django:
 
+- Local PostgreSQL: use `DB_HOST=127.0.0.1`, `DB_PORT=5432`, and usually `DB_SSLMODE=prefer` (or `disable` when SSL is explicitly disabled locally).
+- Hosted PostgreSQL: use the provider hostname, port, credentials, and `DB_SSLMODE=require` or `verify-full` as required by the provider. Set `DB_SSLROOTCERT` when certificate verification requires a CA file.
+- Local React/Vite development uses the explicit `http://localhost:5173` and `http://127.0.0.1:5173` CORS and CSRF origins in `.env.example`. Add a new frontend origin to both variables; wildcard origins are rejected.
+
 ```powershell
 python manage.py check
+python manage.py shell -c "from django.db import connection; connection.ensure_connection(); print('PostgreSQL connection OK')"
+python manage.py test apps.common
 python manage.py runserver
 ```
 
-The API server runs at <http://127.0.0.1:8000>. API documentation is available at:
+The settings fail clearly if the secret, allowed hosts, database credentials, port, or SSL mode are missing or invalid. The database engine is fixed to PostgreSQL; there is no SQLite fallback.
 
-- Swagger UI: <http://127.0.0.1:8000/api/docs/>
-- ReDoc: <http://127.0.0.1:8000/api/redoc/>
-- OpenAPI schema: <http://127.0.0.1:8000/api/schema/>
+For production deployment, set `DJANGO_DEBUG=False`, use HTTPS origins in both origin lists, enable the secure cookie flags, and set `DJANGO_HSTS_SECONDS` to a positive value. If a trusted reverse proxy terminates TLS, set `DJANGO_USE_X_FORWARDED_PROTO=True` only when it overwrites and protects `X-Forwarded-Proto`. HSTS preload is opt-in and requires at least one year of HSTS with subdomains included. TLS, proxy header handling, secret management, and static/media serving must be configured at the deployment layer.
 
-After PostgreSQL is configured, run Django's built-in migrations when needed:
+The API server runs at <http://127.0.0.1:8000>.
+
+The versioned API namespace is `/api/v1/`. Shared health endpoints are available
+at `/api/v1/health/` and `/api/v1/readiness/`; domain endpoints will be added as
+each application is implemented.
+
+Backend setup and API documentation details are maintained in
+[`backend/README.md`](backend/README.md).
+
+`DJANGO_LOG_LEVEL` (`DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`) and
+`DJANGO_LOG_FORMAT` (`simple` or `verbose`) control console logging. Production
+deployments should route these logs through the hosting platform and must not put
+secrets or request bodies into application log messages.
+
+The accounts app now provides the UUID-based, email-authenticated custom user model. After PostgreSQL connectivity is confirmed, inspect and apply migrations:
 
 ```powershell
+python manage.py showmigrations
 python manage.py migrate
+python manage.py test apps.accounts
 ```
+
+Do not reset or delete an existing database. Future model relationships should reference `settings.AUTH_USER_MODEL` rather than importing a concrete user model directly.
 
 ## Installed dependencies
 
 Frontend: React, React DOM, Vite, Tailwind CSS, React Router DOM, Redux Toolkit, React Redux, Axios, and Lucide React.
 
-Backend: Django, Django REST Framework, PostgreSQL driver (`psycopg[binary]`), Django CORS Headers, DRF Simple JWT, drf-spectacular, python-dotenv, and Pillow.
+Backend: Django, Django REST Framework, SimpleJWT, drf-spectacular, PostgreSQL driver (`psycopg[binary]`), Django CORS Headers, Pillow, and python-dotenv.
 
 ## Development conventions
 
