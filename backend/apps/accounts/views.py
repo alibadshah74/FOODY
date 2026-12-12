@@ -605,3 +605,58 @@ def csrf(request):
         data={'csrf_token': get_token(request)},
         message='CSRF token ready.',
     )
+
+
+# Keep the action-oriented aliases available for existing API clients while
+# giving each documented route a stable, unique operation ID. Reusing the
+# decorated primary view directly makes drf-spectacular see two routes with
+# the same operation ID.
+@extend_schema(
+    tags=['Accounts'],
+    operation_id='legacyRequestPasswordReset',
+    summary='Request a password reset email (legacy route)',
+    request=PasswordRecoverySerializer,
+    responses={200: PasswordRecoveryResponseSerializer, 400: ERROR_RESPONSE, 429: ERROR_RESPONSE},
+)
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([PasswordRecoveryRateThrottle])
+def password_forgot_alias(request):
+    return password_forgot(request)
+
+
+@extend_schema(
+    tags=['Accounts'],
+    operation_id='legacyResetPassword',
+    summary='Reset a password with a valid recovery token (legacy route)',
+    request=PasswordResetSerializer,
+    responses={200: PasswordRecoveryResponseSerializer, 400: ERROR_RESPONSE, 429: ERROR_RESPONSE},
+)
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([PasswordResetRateThrottle])
+def password_reset_alias(request):
+    return password_reset(request)
+
+
+@extend_schema(
+    tags=['Accounts'],
+    operation_id='legacyChangePassword',
+    summary='Change the authenticated user password (legacy route)',
+    request=PasswordChangeSerializer,
+    parameters=[CSRF_HEADER],
+    responses={
+        200: PasswordChangeResponseSerializer,
+        400: ERROR_RESPONSE,
+        401: ERROR_RESPONSE,
+        403: ERROR_RESPONSE,
+        429: ERROR_RESPONSE,
+    },
+)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+@throttle_classes([PasswordChangeRateThrottle])
+def password_change_alias(request):
+    return password_change(request)

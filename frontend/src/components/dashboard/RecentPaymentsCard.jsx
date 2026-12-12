@@ -12,7 +12,7 @@ export function RecentPaymentsCard({ payments }) {
         {payments.map((payment) => (
           <li key={payment.id} className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3.5">
-              <Avatar src={payment.avatar} name={payment.payer} sizeClass="h-9 w-9" />
+              <Avatar src={payment.payer?.avatar ?? payment.avatar} name={payment.payer?.name} sizeClass="h-9 w-9" />
               <div>
                 <p className="text-[13px] font-semibold text-espresso">{payment.title}</p>
                 <p className="mt-0.5 text-[12px] text-muted">{payment.group}</p>

@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useDispatch } from 'react-redux'
+import { authApi, getApiError } from '../services/api'
+import { authenticationSucceeded } from '../store/authSlice'
 
 const initialValues = {
   email: '',
@@ -70,26 +73,44 @@ function FormField({
  * remember-me checkbox, and navigation links.
  */
 export function LoginForm() {
+  const dispatch = useDispatch()
+  const navigate = useNavigate()
+  const location = useLocation()
   const [values, setValues] = useState(initialValues)
   const [errors, setErrors] = useState({})
   const [showPassword, setShowPassword] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [serverError, setServerError] = useState('')
 
   function handleChange(event) {
     const { name, type, value, checked } = event.target
     const nextValue = type === 'checkbox' ? checked : value
     setValues((current) => ({ ...current, [name]: nextValue }))
-    setSubmitted(false)
+    setServerError('')
     if (errors[name]) {
       setErrors((current) => ({ ...current, [name]: undefined }))
     }
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     const nextErrors = validate(values)
     setErrors(nextErrors)
-    setSubmitted(Object.keys(nextErrors).length === 0)
+    setServerError('')
+    if (Object.keys(nextErrors).length > 0 || isSubmitting) return
+
+    setIsSubmitting(true)
+    try {
+      const user = await authApi.login({ email: values.email.trim(), password: values.password })
+      dispatch(authenticationSucceeded(user))
+      navigate(location.state?.from || '/dashboard', { replace: true })
+    } catch (error) {
+      const apiError = getApiError(error, 'Login failed. Check your details and try again.')
+      setErrors((current) => ({ ...current, ...apiError.fields }))
+      setServerError(apiError.message)
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -110,6 +131,12 @@ export function LoginForm() {
           Your friends, your groups, your next turn.
         </p>
       </div>
+
+      {location.state?.message && (
+        <p className="mt-5 rounded-[10px] bg-soft-beige px-4 py-3 text-center text-xs text-coffee" role="status">
+          {location.state.message}
+        </p>
+      )}
 
       <form noValidate onSubmit={handleSubmit} className="mt-6 space-y-[16px] sm:mt-7 sm:space-y-[18px]">
         <FormField
@@ -170,14 +197,15 @@ export function LoginForm() {
 
         <button
           type="submit"
+          disabled={isSubmitting}
           className="button-primary mt-2 min-h-[52px] w-full cursor-pointer rounded-[10px] text-[14px]"
         >
-          Login
+          {isSubmitting ? 'Logging in…' : 'Login'}
         </button>
 
-        {submitted && (
-          <p className="text-center text-xs text-coffee" role="status">
-            Login details validated{values.rememberMe ? ' with Remember me enabled' : ''}. Authentication will be connected soon.
+        {serverError && (
+          <p className="text-center text-xs text-red-800" role="alert">
+            {serverError}
           </p>
         )}
       </form>

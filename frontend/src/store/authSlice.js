@@ -1,68 +1,66 @@
 import { createSlice } from '@reduxjs/toolkit'
 
-const DEMO_SESSION_KEYS = ['foody_demo_session', 'foody_user', 'foody_auth_token']
-
-const DEFAULT_USER = {
-  name: 'Aarav Shah',
-  firstName: 'Aarav',
-  email: 'aarav.shah@example.com',
-  handle: '@aarav',
-}
-
-function getStoredDemoUser() {
-  try {
-    const storedUser = window.localStorage.getItem('foody_user')
-    return storedUser ? { ...DEFAULT_USER, ...JSON.parse(storedUser) } : DEFAULT_USER
-  } catch {
-    return DEFAULT_USER
-  }
-}
-
 const initialState = {
-  isAuthenticated: true,
-  user: getStoredDemoUser(),
+  user: null,
+  isAuthenticated: false,
+  isInitialized: false,
+  status: 'idle',
+  error: null,
 }
 
 const authSlice = createSlice({
   name: 'auth',
   initialState,
   reducers: {
-    loginDemoSession(state) {
+    authenticationStarted(state) {
+      state.status = 'loading'
+      state.error = null
+    },
+    authenticationInitialized(state, action) {
+      state.user = action.payload?.user ?? null
+      state.isAuthenticated = Boolean(action.payload?.user)
+      state.isInitialized = true
+      state.status = action.payload?.user ? 'authenticated' : 'unauthenticated'
+      state.error = action.payload?.error ?? null
+    },
+    authenticationSucceeded(state, action) {
+      state.user = action.payload
       state.isAuthenticated = true
+      state.isInitialized = true
+      state.status = 'authenticated'
+      state.error = null
     },
-    logoutDemoSession(state) {
+    authenticationFailed(state, action) {
+      state.user = null
       state.isAuthenticated = false
+      state.isInitialized = true
+      state.status = 'unauthenticated'
+      state.error = action.payload ?? null
     },
-    updateUserProfile(state, action) {
-      state.user = {
-        ...state.user,
-        ...action.payload,
-      }
+    userProfileUpdated(state, action) {
+      state.user = action.payload
+    },
+    sessionEnded(state) {
+      state.user = null
+      state.isAuthenticated = false
+      state.isInitialized = true
+      state.status = 'unauthenticated'
+      state.error = null
+    },
+    authenticationErrorCleared(state) {
+      state.error = null
     },
   },
 })
 
-/**
- * Clears any locally stored demo session keys from web storage.
- */
-export function clearLocalDemoSession() {
-  try {
-    DEMO_SESSION_KEYS.forEach((key) => {
-      window.localStorage.removeItem(key)
-      window.sessionStorage.removeItem(key)
-    })
-  } catch {
-    // Ignore storage access errors in restricted environments
-  }
-}
+export const {
+  authenticationStarted,
+  authenticationInitialized,
+  authenticationSucceeded,
+  authenticationFailed,
+  userProfileUpdated,
+  sessionEnded,
+  authenticationErrorCleared,
+} = authSlice.actions
 
-export function persistDemoUser(user) {
-  try {
-    window.localStorage.setItem('foody_user', JSON.stringify(user))
-  } catch {
-    // Ignore storage access errors in restricted environments
-  }
-}
-
-export const { loginDemoSession, logoutDemoSession, updateUserProfile } = authSlice.actions
 export default authSlice.reducer

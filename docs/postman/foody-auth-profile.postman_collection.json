@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "9b9bbd54-4c83-4e51-a3c1-foody-auth-phase4",
-    "name": "Foody - Authentication, Profile, and Friendships",
-    "description": "Phase 4 account smoke/regression requests plus Phase 5 friendship workflow examples. The API stores access and refresh JWTs in HTTP-only cookies. Call Bootstrap CSRF before login or any unsafe cookie-authenticated request. Set resetUid, resetToken, receiverId, friendshipId, expiredAccessToken, and revokedRefreshToken only when exercising the corresponding flows.",
+    "name": "Foody - Authentication, Profile, Friendships, Groups, Dashboard, Transactions, and Lifecycle",
+    "description": "Authentication, profile, friendship, dashboard, group listing/details, rotation, payment confirmation/history, membership exit, and lifecycle approval examples. The API stores access and refresh JWTs in HTTP-only cookies. Call Bootstrap CSRF before login or any unsafe cookie-authenticated request. GET requests are read-only and do not require CSRF. Payment confirmation, lifecycle, and membership-exit examples mutate development data and must not be run against production.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -19,6 +19,18 @@
     { "key": "resetToken", "value": "replace-with-token-from-reset-email" },
     { "key": "expiredAccessToken", "value": "replace-with-expired-access-token" },
     { "key": "revokedRefreshToken", "value": "" },
+    { "key": "groupId", "value": "replace-with-group-uuid" },
+    { "key": "lifecycleRequestId", "value": "" },
+    { "key": "lifecycleOperation", "value": "archive" },
+    { "key": "lifecycleStatus", "value": "pending" },
+    { "key": "lifecyclePageSize", "value": "20" },
+    { "key": "expectedRotationVersion", "value": "1" },
+    { "key": "paymentExpectedRotationVersion", "value": "1" },
+    { "key": "paymentId", "value": "" },
+    { "key": "paymentIdempotencyKey", "value": "foody-payment-example-001" },
+    { "key": "historyPageSize", "value": "20" },
+    { "key": "groupPageSize", "value": "20" },
+    { "key": "exitedMembershipId", "value": "replace-with-exited-membership-uuid" },
     { "key": "accessCookieName", "value": "foody_access" },
     { "key": "refreshCookieName", "value": "foody_refresh" }
   ],
@@ -242,6 +254,284 @@
             "description": "Run while authenticated as either participant of an accepted friendship. The relationship is removed, but both accounts remain."
           },
           "event": [ { "listen": "test", "script": { "exec": [ "pm.test('remove friendship returns 200', function () { pm.response.to.have.status(200); });", "pm.test('remove friendship uses success envelope', function () { pm.expect(pm.response.json().success).to.eql(true); });" ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "Group resolution and lifecycle",
+      "description": "Lifecycle examples. Run after login and friendship acceptance. Every unsafe cookie-authenticated request requires X-CSRFToken. Resolution automatically includes the authenticated user. Archive and restore create approval requests; run approval examples as the other active members to reach unanimous execution.",
+      "item": [
+        {
+          "name": "Resolve group and request first payer",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"participant_ids\": [\"{{receiverId}}\"]\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/groups/resolve/",
+            "description": "The authenticated user is included automatically. When no canonical group exists and first_payer_id is omitted, the endpoint returns 200 FIRST_PAYER_REQUIRED without creating records."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('first payer selection returns 200', function () { pm.response.to.have.status(200); });", "pm.test('first payer is required when no group exists', function () { pm.expect(body.data.resolution_status).to.eql('FIRST_PAYER_REQUIRED'); });" ] } } ]
+        },
+        {
+          "name": "Create group with selected first payer",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"participant_ids\": [\"{{receiverId}}\"],\n  \"first_payer_id\": \"{{receiverId}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/groups/resolve/",
+            "description": "Creates the group atomically with all memberships. The selected first payer must be one of the normalized participants."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('group is created', function () { pm.response.to.have.status(201); });", "pm.collectionVariables.set('groupId', body.data.group_id);", "pm.test('created response exposes active lifecycle', function () { pm.expect(body.data.lifecycle_status).to.eql('active'); });" ] } } ]
+        },
+        {
+          "name": "Resolve existing group",
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"participant_ids\": [\"{{receiverId}}\"]\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/groups/resolve/",
+            "description": "Returns the canonical existing group with HTTP 200 and never overwrites its first payer."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('existing group resolves with 200', function () { pm.response.to.have.status(200); });", "pm.test('resolution status is existing', function () { pm.expect(pm.response.json().data.resolution_status).to.eql('EXISTING'); });" ] } } ]
+        },
+        {
+          "name": "Create archive approval request",
+          "request": { "method": "POST", "header": [ { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "url": "{{baseUrl}}/groups/{{groupId}}/archive/", "description": "Creates or reuses a 24-hour archive approval request. The initiating member is automatically approved; the group remains active until all captured active members approve." },
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('archive request returns 201 or 200', function () { pm.expect([200, 201]).to.include(pm.response.code); });", "pm.collectionVariables.set('lifecycleRequestId', body.data.id);", "pm.test('archive request is pending or reused', function () { pm.expect(['pending', 'executed']).to.include(body.data.status); });" ] } } ]
+        },
+        {
+          "name": "List lifecycle requests",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/lifecycle-requests/?page_size={{lifecyclePageSize}}", "description": "Lists authorized lifecycle history. Active members only; default page size is 20 and maximum is 50. Safe GET; no CSRF header is required." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('lifecycle list returns 200', function () { pm.response.to.have.status(200); });", "pm.test('lifecycle list is paginated', function () { pm.expect(pm.response.json().data).to.have.property('results'); });" ] } } ]
+        },
+        {
+          "name": "Filter lifecycle requests",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/lifecycle-requests/?operation={{lifecycleOperation}}&status={{lifecycleStatus}}&page_size={{lifecyclePageSize}}", "description": "Filters the already-authorized lifecycle history by operation (archive or restore) and status. Authorization is applied before counting, pagination, and serialization; invalid filter values return HTTP 400." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('filtered lifecycle list returns 200', function () { pm.response.to.have.status(200); });", "pm.response.json().data.results.forEach(function (item) { pm.expect(item.operation).to.eql(pm.variables.get('lifecycleOperation')); pm.expect(['pending', 'expired', 'rejected', 'cancelled', 'executed']).to.include(item.status); });" ] } } ]
+        },
+        {
+          "name": "Retrieve lifecycle request",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/lifecycle-requests/{{lifecycleRequestId}}/", "description": "Returns the immutable approval snapshots, current decisions, available actions and effective terminal state. Safe GET." }
+        },
+        {
+          "name": "Approve lifecycle request",
+          "request": { "method": "POST", "header": [ { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "url": "{{baseUrl}}/groups/{{groupId}}/lifecycle-requests/{{lifecycleRequestId}}/approve/", "description": "Run authenticated as an active member in the approval snapshot. Repeating the same approval is idempotent; the final approval executes archive/restore atomically." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('approval returns 200', function () { pm.response.to.have.status(200); });", "pm.test('approval response is lifecycle data', function () { pm.expect(pm.response.json().data).to.have.property('approvals'); });" ] } } ]
+        },
+        {
+          "name": "Reject lifecycle request",
+          "request": { "method": "POST", "header": [ { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "url": "{{baseUrl}}/groups/{{groupId}}/lifecycle-requests/{{lifecycleRequestId}}/reject/", "description": "Run as an eligible active captured member. Rejection is terminal and preserves all approval history." }
+        },
+        {
+          "name": "Cancel lifecycle request",
+          "request": { "method": "POST", "header": [ { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "url": "{{baseUrl}}/groups/{{groupId}}/lifecycle-requests/{{lifecycleRequestId}}/cancel/", "description": "Run as the original active initiator. Cancellation is terminal and cannot be reopened." }
+        },
+        {
+          "name": "Create restore approval request",
+          "request": { "method": "POST", "header": [ { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "url": "{{baseUrl}}/groups/{{groupId}}/restore/", "description": "Run after unanimous archive execution. Creates a restore request; restore remains blocked if the group has any permanent membership exit or invalid rotation state." }
+        },
+        {
+          "name": "Leave group permanently",
+          "request": { "method": "POST", "header": [ { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "url": "{{baseUrl}}/groups/{{groupId}}/leave/", "description": "Ends only the authenticated user's active membership, records exited_at, and preserves the group key and historical rows. Run this last because the caller can no longer access the original group as an active member; remaining members see the group as blocked and the dashboard excludes it for the exited user." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('leave returns 200', function () { pm.response.to.have.status(200); });", "pm.test('membership is permanently exited', function () { pm.expect(pm.response.json().data.status).to.eql('exited'); });" ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "Authorized Group Listing",
+      "description": "Phase 9.2 read-only group listing. Only groups where the authenticated user has an active membership are returned. Default page size is 20, maximum is 50, ordering is last_activity_at DESC and id DESC, and filters are applied before pagination.",
+      "item": [
+        {
+          "name": "List authorized groups",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/?page_size={{groupPageSize}}", "description": "Returns active, archived, blocked and uninitialized groups for the authenticated user. Exited-only and unrelated groups are excluded." },
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('group listing returns 200', function () { pm.response.to.have.status(200); });", "pm.test('paginated group data is present', function () { pm.expect(body.data).to.have.property('count'); pm.expect(body.data).to.have.property('results'); });" ] } } ]
+        },
+        {
+          "name": "List archived groups",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/?status=archived&page_size={{groupPageSize}}", "description": "Filters authorized results to archived groups. Archived groups remain visible to active members as historical state." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('archived group listing returns 200', function () { pm.response.to.have.status(200); });", "pm.test('archived filter is server-applied', function () { pm.response.json().data.results.forEach(function (group) { pm.expect(group.lifecycle_status).to.eql('archived'); }); });" ] } } ]
+        },
+        {
+          "name": "List blocked groups",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/?operational=false&page_size={{groupPageSize}}", "description": "Returns authorized groups that cannot accept new payment sessions, including archived, permanently exited, uninitialized or invalid-rotation groups." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('blocked group listing returns 200', function () { pm.response.to.have.status(200); });", "pm.test('blocked filter is server-applied', function () { pm.response.json().data.results.forEach(function (group) { pm.expect(group.operational).to.eql(false); }); });" ] } } ]
+        },
+        {
+          "name": "Invalid group listing filter",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/?status=unsupported", "description": "Invalid lifecycle filters return the standard HTTP 400 validation envelope." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('invalid group filter returns 400', function () { pm.response.to.have.status(400); });", "pm.test('validation envelope is used', function () { pm.expect(pm.response.json().error.code).to.eql('validation_error'); });" ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "Group Details",
+      "description": "Phase 9.3 read-only group details. Active members can retrieve active, blocked, uninitialized, and archived groups. Exited members, nonmembers, and nonexistent groups receive 404; unauthenticated requests receive 401. Recent transaction data is snapshot-backed and capped at five.",
+      "item": [
+        {
+          "name": "Retrieve group details",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/", "description": "Returns the authorized group's members, persisted rotation projection, payment statistics, five newest snapshot-backed transactions, action availability, and links. Safe GET; no CSRF header is required." },
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('group details returns 200', function () { pm.response.to.have.status(200); });", "pm.test('details projection is present', function () { pm.expect(body.data).to.have.property('members'); pm.expect(body.data).to.have.property('rotation'); pm.expect(body.data).to.have.property('recent_transactions'); });" ] } } ]
+        },
+        {
+          "name": "Unauthenticated group details",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/", "description": "Clear authentication cookies before sending. Expected HTTP 401 and no group existence disclosure." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('unauthenticated details returns 401', function () { pm.response.to.have.status(401); });" ] } } ]
+        },
+        {
+          "name": "Archived or blocked group details",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/", "description": "Run as an active member of an archived or operationally blocked group. Expected HTTP 200 with operational false and action availability reflecting the blocked state." },
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('historical details remain readable', function () { pm.response.to.have.status(200); });", "pm.test('blocked state is explicit when applicable', function () { pm.expect(body.data).to.have.property('operational'); });" ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "Dashboard",
+      "description": "Phase 9.4 read-only personalized dashboard. Requires an authenticated cookie JWT. Statistics cover all active memberships; at most ten group summaries and ten recent confirmed transactions are returned. No CSRF header is required for GET.",
+      "item": [
+        {
+          "name": "Retrieve dashboard",
+          "request": { "method": "GET", "url": "{{baseUrl}}/dashboard/", "description": "Returns user-safe dashboard statistics, up to ten authorized group summaries, up to ten snapshot-backed recent transactions, and navigation links." },
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('dashboard returns 200', function () { pm.response.to.have.status(200); });", "pm.test('dashboard projection is present', function () { pm.expect(body.data).to.have.property('user'); pm.expect(body.data).to.have.property('stats'); pm.expect(body.data).to.have.property('groups'); pm.expect(body.data).to.have.property('recent_transactions'); });", "pm.test('dashboard group and transaction limits are enforced', function () { pm.expect(body.data.groups.length).to.be.at.most(10); pm.expect(body.data.recent_transactions.length).to.be.at.most(10); });" ] } } ]
+        },
+        {
+          "name": "Unauthenticated dashboard",
+          "request": { "method": "GET", "url": "{{baseUrl}}/dashboard/", "description": "Clear authentication cookies before sending. Expected HTTP 401." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('unauthenticated dashboard returns 401', function () { pm.response.to.have.status(401); });" ] } } ]
+        },
+        {
+          "name": "Dashboard after payment confirmation",
+          "request": { "method": "GET", "url": "{{baseUrl}}/dashboard/", "description": "Run after the payment confirmation example to verify the dashboard reflects the newly confirmed payment without requiring CSRF." },
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('dashboard refresh returns 200', function () { pm.response.to.have.status(200); });", "pm.test('financial stats are present', function () { pm.expect(body.data.stats).to.have.property('total_confirmed_payments'); pm.expect(body.data.stats).to.have.property('total_recorded_spending'); });" ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "Payment Confirmation and Transaction History",
+      "description": "Phase 8.5 and 8.6 examples. Bootstrap CSRF before POST requests. Confirmation requests mutate development data; use a fresh paymentIdempotencyKey for each new logical payment and preserve the same key plus paymentExpectedRotationVersion for replay. GET history and rotation requests are read-only and do not require CSRF.",
+      "item": [
+        {
+          "name": "Retrieve current rotation",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/rotation/", "description": "Read the persisted rotation before confirming. Active members only; no CSRF header is required." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('rotation returns 200', function () { pm.response.to.have.status(200); });", "pm.test('rotation has a version', function () { pm.expect(pm.response.json().data.rotation.data.version).to.be.a('number'); });" ] } } ]
+        },
+        {
+          "name": "Confirm a valid payment",
+          "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "body": { "mode": "raw", "raw": "{\n  \"amount\": \"120.00\",\n  \"notes\": \"Chai and snacks\",\n  \"idempotency_key\": \"{{paymentIdempotencyKey}}\",\n  \"expected_rotation_version\": {{paymentExpectedRotationVersion}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/groups/{{groupId}}/sessions/", "description": "Creates one confirmed payment and advances rotation atomically. Payer, currency, status, snapshots, timestamps, and advancement are server-controlled. Development-data mutation." },
+          "event": [ { "listen": "prerequest", "script": { "exec": [ "pm.collectionVariables.set('paymentIdempotencyKey', 'foody-payment-' + Date.now() + '-' + pm.variables.replaceIn('{{$randomUUID}}'));" ] } }, { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('new payment returns 201', function () { pm.response.to.have.status(201); });", "pm.test('payment is confirmed', function () { pm.expect(body.data.status).to.eql('confirmed'); pm.expect(body.data.amount).to.eql('120.00'); });", "pm.collectionVariables.set('paymentId', body.data.id);" ] } } ]
+        },
+        {
+          "name": "Replay the same confirmation",
+          "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "body": { "mode": "raw", "raw": "{\n  \"amount\": \"120.00\",\n  \"notes\": \"Chai and snacks\",\n  \"idempotency_key\": \"{{paymentIdempotencyKey}}\",\n  \"expected_rotation_version\": {{paymentExpectedRotationVersion}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/groups/{{groupId}}/sessions/", "description": "Repeat the exact original request. Authorized replay returns HTTP 200 and does not advance rotation again." },
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('replay returns 200', function () { pm.response.to.have.status(200); });", "pm.test('replay preserves payment identity', function () { pm.expect(body.data.id).to.eql(pm.collectionVariables.get('paymentId')); pm.expect(body.data.replayed).to.eql(true); });" ] } } ]
+        },
+        {
+          "name": "Conflicting idempotency key",
+          "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "body": { "mode": "raw", "raw": "{\n  \"amount\": \"121.00\",\n  \"notes\": \"Changed request\",\n  \"idempotency_key\": \"{{paymentIdempotencyKey}}\",\n  \"expected_rotation_version\": {{paymentExpectedRotationVersion}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/groups/{{groupId}}/sessions/", "description": "Reuse the existing key with different data. Expected HTTP 409; no additional payment is created." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('conflicting key returns 409', function () { pm.response.to.have.status(409); });", "pm.test('safe conflict reason is returned', function () { pm.expect(pm.response.json().error.details.reason).to.eql('idempotency_conflict'); });" ] } } ]
+        },
+        {
+          "name": "Stale rotation version",
+          "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "body": { "mode": "raw", "raw": "{\n  \"amount\": \"120.00\",\n  \"notes\": \"Stale attempt\",\n  \"idempotency_key\": \"foody-stale-example-001\",\n  \"expected_rotation_version\": {{paymentExpectedRotationVersion}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/groups/{{groupId}}/sessions/", "description": "Use an old expected version after confirmation. Expected HTTP 409 without a payment mutation." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('stale version returns 409', function () { pm.response.to.have.status(409); });", "pm.test('stale reason is safe', function () { pm.expect(pm.response.json().error.details.reason).to.eql('stale_version'); });" ] } } ]
+        },
+        {
+          "name": "Non-current payer confirmation",
+          "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "body": { "mode": "raw", "raw": "{\n  \"amount\": \"120.00\",\n  \"notes\": \"Unauthorized payer attempt\",\n  \"idempotency_key\": \"foody-noncurrent-example-001\",\n  \"expected_rotation_version\": {{expectedRotationVersion}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/groups/{{groupId}}/sessions/", "description": "Run authenticated as an active member who is not the current payer. Expected HTTP 403." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('non-current payer returns 403', function () { pm.response.to.have.status(403); });" ] } } ]
+        },
+        {
+          "name": "Invalid payment amount",
+          "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "body": { "mode": "raw", "raw": "{\n  \"amount\": \"0.001\",\n  \"notes\": \"Invalid amount\",\n  \"idempotency_key\": \"foody-invalid-amount-001\",\n  \"expected_rotation_version\": {{expectedRotationVersion}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/groups/{{groupId}}/sessions/", "description": "Amounts must be INR 0.01–10000.00 with no more than two decimal places." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('invalid amount returns 400', function () { pm.response.to.have.status(400); });", "pm.test('validation envelope is used', function () { pm.expect(pm.response.json().error.code).to.eql('validation_error'); });" ] } } ]
+        },
+        {
+          "name": "Confirmation without authentication",
+          "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "body": { "mode": "raw", "raw": "{\n  \"amount\": \"120.00\",\n  \"notes\": \"Unauthenticated\",\n  \"idempotency_key\": \"foody-unauthenticated-001\",\n  \"expected_rotation_version\": 1\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/groups/{{groupId}}/sessions/", "description": "Clear authentication cookies before sending. Expected HTTP 401." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('unauthenticated confirmation returns 401', function () { pm.response.to.have.status(401); });" ] } } ]
+        },
+        {
+          "name": "Confirmation without CSRF",
+          "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" } ], "body": { "mode": "raw", "raw": "{\n  \"amount\": \"120.00\",\n  \"notes\": \"Missing CSRF\",\n  \"idempotency_key\": \"foody-missing-csrf-001\",\n  \"expected_rotation_version\": {{expectedRotationVersion}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/groups/{{groupId}}/sessions/", "description": "Run authenticated but omit X-CSRFToken. Expected HTTP 403." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('missing CSRF returns 403', function () { pm.response.to.have.status(403); });" ] } } ]
+        },
+        {
+          "name": "Retrieve complete transaction history",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/sessions/", "description": "Active members receive complete confirmed history, including archived or lifecycle-blocked groups. No CSRF header is required." },
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('history returns 200', function () { pm.response.to.have.status(200); });", "pm.test('history page envelope is present', function () { pm.expect(body.data).to.have.property('count'); pm.expect(body.data).to.have.property('results'); });", "pm.test('history excludes private replay fields', function () { pm.expect(pm.response.text()).to.not.contain('idempotency_key'); pm.expect(pm.response.text()).to.not.contain('replayed'); });" ] } } ]
+        },
+        {
+          "name": "Retrieve paginated transaction history",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/sessions/?page=1&page_size={{historyPageSize}}", "description": "Uses page and page_size. Default page size is 20, maximum is 50, and ordering is server-controlled by created_at DESC and id DESC." },
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('paginated history returns 200', function () { pm.response.to.have.status(200); });", "pm.test('pagination links are represented', function () { pm.expect(body.data).to.have.property('next'); pm.expect(body.data).to.have.property('previous'); });" ] } } ]
+        },
+        {
+          "name": "Retrieve history as exited participant",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/sessions/", "description": "Authenticate as a permanently exited member whose membership appears in PaymentParticipantSnapshot. Only matching historical payments are returned; exited nonparticipants receive 404." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('exited participant history returns 200', function () { pm.response.to.have.status(200); });", "pm.test('history remains paginated', function () { pm.expect(pm.response.json().data.results).to.be.an('array'); });" ] } } ]
+        },
+        {
+          "name": "Unauthorized transaction history",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/sessions/", "description": "Run with cookies cleared or as a nonmember. Unauthenticated users receive 401; nonmembers and exited nonparticipants receive 404." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('unauthorized history response is safe', function () { pm.expect([401, 404]).to.include(pm.response.code); });" ] } } ]
+        },
+        {
+          "name": "History for blocked or archived group",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/sessions/", "description": "Run as an active member against an archived or lifecycle-blocked group. History remains readable and does not reactivate the group." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('blocked group history returns 200', function () { pm.response.to.have.status(200); });" ] } } ]
+        },
+        {
+          "name": "Payment confirmation rate limit",
+          "request": { "method": "POST", "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ], "body": { "mode": "raw", "raw": "{\n  \"amount\": \"120.00\",\n  \"notes\": \"Rate-limit example\",\n  \"idempotency_key\": \"foody-rate-limit-example-001\",\n  \"expected_rotation_version\": {{expectedRotationVersion}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/groups/{{groupId}}/sessions/", "description": "Representative request only. After exceeding the configured per-user payment_confirmation rate, HTTP 429 is returned. Do not repeat against production." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('rate-limit example has a supported status', function () { pm.expect([201, 409, 429]).to.include(pm.response.code); });" ] } } ]
+        },
+        {
+          "name": "Retrieve updated rotation after confirmation",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/rotation/", "description": "Read the rotation after successful confirmation. The version should advance by one; this GET is read-only and requires no CSRF." },
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('updated rotation returns 200', function () { pm.response.to.have.status(200); });", "pm.test('updated rotation exposes persisted state', function () { pm.expect(body.data.rotation.data).to.have.property('version'); });" ] } } ]
+        }
+      ]
+    },
+    {
+      "name": "Rotation retrieval",
+      "description": "Phase 7.6 read-only rotation retrieval. GET requests use the authenticated HTTP-only JWT cookie and do not require CSRF. Set groupId to a group appropriate for each scenario.",
+      "item": [
+        {
+          "name": "Retrieve operational rotation",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/groups/{{groupId}}/rotation/",
+            "description": "Active group member only. Returns persisted order, historical/current payer, next payer, version and operational availability. No state is changed."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('rotation returns 200', function () { pm.response.to.have.status(200); });", "pm.test('rotation is read-only state', function () { pm.expect(pm.response.json().data.rotation).to.have.property('status'); });" ] } } ]
+        },
+        {
+          "name": "Retrieve blocked rotation",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/groups/{{groupId}}/rotation/",
+            "description": "Run with groupId for a group containing a permanently exited membership. Active members receive historical state with operational=false and no actionable next payer."
+          },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('blocked rotation is readable', function () { pm.response.to.have.status(200); });", "pm.test('blocked rotation has no next payer', function () { pm.expect(pm.response.json().data.rotation.data.next_payer).to.eql(null); });" ] } } ]
+        },
+        {
+          "name": "Retrieve archived rotation",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/rotation/", "description": "Run with groupId for an archived group while authenticated as an active member. Historical state is visible; the group is not restored or activated." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('archived rotation is readable', function () { pm.response.to.have.status(200); });", "pm.test('archived rotation is blocked', function () { pm.expect(pm.response.json().data.rotation.data.operational).to.eql(false); });" ] } } ]
+        },
+        {
+          "name": "Retrieve uninitialized rotation",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/rotation/", "description": "Run with groupId for a valid legacy group without a rotation record. The endpoint returns the uninitialized representation and does not create a rotation." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('uninitialized rotation returns 200', function () { pm.response.to.have.status(200); });", "pm.test('rotation remains uninitialized', function () { pm.expect(pm.response.json().data.rotation.status).to.eql('uninitialized'); });" ] } } ]
+        },
+        {
+          "name": "Unauthorized rotation access",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/rotation/", "description": "Run with authentication cookies cleared. No CSRF header is required for this safe GET." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('unauthorized rotation returns 401', function () { pm.response.to.have.status(401); });" ] } } ]
+        },
+        {
+          "name": "Nonmember rotation access",
+          "request": { "method": "GET", "url": "{{baseUrl}}/groups/{{groupId}}/rotation/", "description": "Run while authenticated as a user who is not an active member. Resource existence is not disclosed." },
+          "event": [ { "listen": "test", "script": { "exec": [ "pm.test('nonmember rotation access returns 404', function () { pm.response.to.have.status(404); });" ] } } ]
         }
       ]
     },

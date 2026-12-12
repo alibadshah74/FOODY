@@ -1,312 +1,120 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
-import { useDispatch, useSelector, useStore } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
-import { currentUser, friendsList } from '../data/dashboardData'
 import { DashboardLayout } from '../layouts/DashboardLayout'
-import { confirmPayment } from '../store/groupSlice'
-
-const peopleById = new Map([
-  [currentUser.id, currentUser],
-  ...friendsList.map((friend) => [friend.id, friend]),
-])
-
-function getDisplayName(person) {
-  return person?.id === currentUser.id ? `${person.name} (you)` : person?.name ?? 'Unknown member'
-}
-
-function getTodayLabel() {
-  return new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).format(new Date())
-}
+import { dashboardApi, getApiError, groupsApi } from '../services/api'
+import { mapGroupSummary } from '../services/domainMappers'
+import { dashboardFailed, setDashboard } from '../store/dashboardSlice'
+import { setGroupDetails, setGroupRotation, setGroupsPage } from '../store/groupSlice'
+import { setTransactions } from '../store/transactionsSlice'
 
 function parsePaymentAmount(value) {
   const normalized = value.replace(/,/g, '').trim()
   if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return null
-
   const amount = Number(normalized)
-  return Number.isFinite(amount) && amount > 0 ? amount : null
+  return Number.isFinite(amount) && amount >= 0.01 && amount <= 10000 ? amount : null
+}
+
+function getIdempotencyKey(ref) {
+  if (!ref.current) ref.current = globalThis.crypto?.randomUUID?.() || `foody-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  return ref.current
 }
 
 function PaymentStateMessage({ title, description, groupId, role = 'status' }) {
-  return (
-    <section className="payment-confirmation-state" role={role}>
-      <h1>{title}</h1>
-      <p>{description}</p>
-      <Link to={groupId ? `/groups/${groupId}` : '/groups'} className="button-primary">
-        {groupId ? 'Back to Group' : 'Back to Groups'}
-      </Link>
-    </section>
-  )
+  return <section className="payment-confirmation-state" role={role}><h1>{title}</h1><p>{description}</p><Link to={groupId ? `/groups/${groupId}` : '/groups'} className="button-primary">{groupId ? 'Back to Group' : 'Back to Groups'}</Link></section>
 }
 
 function RotationPreview({ currentPayer, nextPayer }) {
-  return (
-    <section className="payment-rotation-preview" aria-labelledby="payment-rotation-preview-heading">
-      <h2 id="payment-rotation-preview-heading">What happens to the rotation?</h2>
-      <p>A successful confirmation moves the rotation forward by one person.</p>
-
-      <div className="payment-rotation-people">
-        <div className="payment-rotation-person">
-          <Avatar src={currentPayer.avatar} name={currentPayer.name} sizeClass="h-9 w-9" />
-          <div>
-            <strong>{currentPayer.name}</strong>
-            <span>Current payer</span>
-          </div>
-        </div>
-        <div className="payment-rotation-person">
-          <Avatar src={nextPayer.avatar} name={nextPayer.name} sizeClass="h-9 w-9" />
-          <div>
-            <strong>{nextPayer.name}</strong>
-            <span>Next payer</span>
-          </div>
-        </div>
-      </div>
-    </section>
-  )
+  return <section className="payment-rotation-preview" aria-labelledby="payment-rotation-preview-heading"><h2 id="payment-rotation-preview-heading">What happens to the rotation?</h2><p>A successful confirmation advances the saved backend rotation by one person.</p><div className="payment-rotation-people"><div className="payment-rotation-person"><Avatar src={currentPayer.profile_image} name={currentPayer.display_name} sizeClass="h-9 w-9" /><div><strong>{currentPayer.display_name}</strong><span>Current payer</span></div></div><div className="payment-rotation-person"><Avatar src={nextPayer.profile_image} name={nextPayer.display_name} sizeClass="h-9 w-9" /><div><strong>{nextPayer.display_name}</strong><span>Next payer</span></div></div></div></section>
 }
 
 function RecordOnlyCard() {
-  return (
-    <aside className="payment-record-only-card">
-      <h2>Record only</h2>
-      <p>Foody does not charge or transfer money. Confirm only after paying outside Foody.</p>
-    </aside>
-  )
+  return <aside className="payment-record-only-card"><h2>Record only</h2><p>Foody does not charge or transfer money. Confirm only after paying outside Foody.</p></aside>
 }
 
 export function PaymentConfirmationPage() {
   const { groupId } = useParams()
   const navigate = useNavigate()
   const dispatch = useDispatch()
-  const store = useStore()
-  const groups = useSelector((state) => state.groups.groups)
-  const [loadState, setLoadState] = useState('loading')
+  const authUser = useSelector((state) => state.auth.user)
+  const [state, setState] = useState({ status: 'loading', details: null, rotation: null, error: '' })
   const [amount, setAmount] = useState('')
+  const [notes, setNotes] = useState('')
   const [amountError, setAmountError] = useState('')
   const [submitError, setSubmitError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const submitLockRef = useRef(false)
+  const requestId = useRef(0)
+  const idempotencyKeyRef = useRef(null)
+
+  const loadGroup = useCallback(async () => {
+    const currentRequest = ++requestId.current
+    setState({ status: 'loading', details: null, rotation: null, error: '' })
+    try {
+      const [details, rotation] = await Promise.all([groupsApi.details(groupId), groupsApi.rotation(groupId)])
+      if (currentRequest !== requestId.current) return
+      dispatch(setGroupDetails({ groupId, data: details }))
+      dispatch(setGroupRotation({ groupId, data: rotation }))
+      setState({ status: 'ready', details, rotation, error: '' })
+    } catch (error) {
+      if (currentRequest !== requestId.current) return
+      setState({ status: 'error', details: null, rotation: null, error: getApiError(error, 'Payment details could not be loaded.').message })
+    }
+  }, [dispatch, groupId])
 
   useEffect(() => {
-    setLoadState('loading')
-    setAmountError('')
-    setSubmitError('')
-    submitLockRef.current = false
-    const timeoutId = window.setTimeout(() => setLoadState('ready'), 120)
-    return () => window.clearTimeout(timeoutId)
-  }, [groupId])
+    loadGroup()
+    return () => { requestId.current += 1 }
+  }, [groupId, loadGroup])
 
-  const group = groups.find((item) => item.id === groupId || item.slug === groupId)
-  const members = useMemo(
-    () => (group?.memberIds ?? []).map((id) => peopleById.get(id)).filter(Boolean),
-    [group],
-  )
-  const rotationMembers = useMemo(
-    () => (group?.rotationIds ?? []).map((id) => peopleById.get(id)).filter(Boolean),
-    [group],
-  )
-  const currentPayerId = group?.firstPayerId ?? rotationMembers[0]?.id
-  const currentPayer = rotationMembers.find((person) => person.id === currentPayerId)
-  const currentIndex = rotationMembers.findIndex((person) => person.id === currentPayerId)
-  const nextPayer = rotationMembers[(currentIndex + 1) % rotationMembers.length]
-  const canConfirm = currentPayer?.id === currentUser.id
-  const paymentDate = group?.paymentDate ?? getTodayLabel()
-
-  useEffect(() => {
-    setAmount(
-      group?.paymentAmount == null
-        ? ''
-        : Number(group.paymentAmount).toLocaleString('en-IN', { maximumFractionDigits: 2 }),
-    )
-  }, [group])
-
-  function handleAmountChange(event) {
-    setAmount(event.target.value.replace(/[^\d.,]/g, ''))
-    setAmountError('')
-    setSubmitError('')
-  }
-
-  function handleCancel() {
-    if (!isSubmitting) navigate(group ? `/groups/${group.id}` : '/groups')
-  }
+  const details = state.details
+  const rotationData = state.rotation?.rotation?.data ?? details?.rotation?.data
+  const currentPayer = rotationData?.operational_current_payer ?? rotationData?.historical_current_payer
+  const nextPayer = rotationData?.next_payer
+  const canConfirm = Boolean(details?.operational && details?.available_actions?.confirm_payment?.enabled && currentPayer && String(currentPayer.user_id) === String(authUser?.id))
+  const memberCount = details?.members?.length ?? 0
+  const groupName = details?.name || 'Foody group'
 
   function handleSubmit(event) {
     event.preventDefault()
-    if (submitLockRef.current || isSubmitting || !group || !currentPayer || !nextPayer || !canConfirm) return
-
-    const numericAmount = parsePaymentAmount(amount)
-    if (numericAmount == null) {
-      setAmountError('Enter a valid payment amount greater than ₹0.')
+    if (isSubmitting || !details || !rotationData || !canConfirm) return
+    const parsedAmount = parsePaymentAmount(amount)
+    if (parsedAmount == null) {
+      setAmountError('Enter an amount from 0.01 to 10,000.00.')
       return
     }
-
-    submitLockRef.current = true
-    setIsSubmitting(true)
+    setAmountError('')
     setSubmitError('')
-
-    const previousHistoryLength = group.paymentHistory?.length ?? 0
-    dispatch(
-      confirmPayment({
-        groupId: group.id,
-        expectedPayerId: currentPayer.id,
-        nextPayer,
-        paymentAmount: numericAmount,
-        paymentDate,
-        paymentId: `${group.id}-payment-${previousHistoryLength + 1}`,
-      }),
-    )
-
-    const updatedGroup = store.getState().groups.groups.find((item) => item.id === group.id)
-    const wasRecorded = (updatedGroup?.paymentHistory?.length ?? 0) === previousHistoryLength + 1
-    if (!wasRecorded) {
-      submitLockRef.current = false
-      setIsSubmitting(false)
-      setSubmitError('This payment could not be recorded. Refresh and try again.')
-      return
-    }
-
-    navigate(`/groups/${group.id}?payment=confirmed`, { replace: true })
+    setIsSubmitting(true)
+    const submitRequest = requestId.current
+    groupsApi.confirmPayment(groupId, { amount: parsedAmount.toFixed(2), notes: notes.trim() || null, idempotency_key: getIdempotencyKey(idempotencyKeyRef), expected_rotation_version: rotationData.version })
+      .then(async () => {
+        if (submitRequest !== requestId.current) return
+        const [dashboardResult, groupsResult, detailsResult, rotationResult, historyResult] = await Promise.allSettled([dashboardApi.get(), groupsApi.list({ page_size: 50 }), groupsApi.details(groupId), groupsApi.rotation(groupId), groupsApi.history(groupId, { page_size: 20 })])
+        if (submitRequest !== requestId.current) return
+        if (dashboardResult.status === 'fulfilled') dispatch(setDashboard(dashboardResult.value))
+        else dispatch(dashboardFailed(getApiError(dashboardResult.reason).message))
+        if (groupsResult.status === 'fulfilled') { const page = groupsResult.value; dispatch(setGroupsPage({ ...page, results: (page?.results ?? []).map(mapGroupSummary) })) }
+        if (detailsResult.status === 'fulfilled') dispatch(setGroupDetails({ groupId, data: detailsResult.value }))
+        if (rotationResult.status === 'fulfilled') dispatch(setGroupRotation({ groupId, data: rotationResult.value }))
+        if (historyResult.status === 'fulfilled') dispatch(setTransactions({ groupId, page: historyResult.value }))
+        navigate(`/groups/${groupId}?payment=confirmed`, { replace: true })
+      })
+      .catch((error) => {
+        const apiError = getApiError(error, 'This payment could not be recorded.')
+        const reason = error?.response?.data?.error?.details?.reason
+        setSubmitError(reason === 'stale_version' ? 'The rotation changed before this payment was recorded. Refresh the group and try again.' : apiError.message)
+        if (reason === 'stale_version') loadGroup()
+      })
+      .finally(() => setIsSubmitting(false))
   }
 
-  const pageTitle = group?.name ? `${group.name} / Confirm payment` : 'Confirm payment'
+  if (state.status === 'loading') return <DashboardLayout pageTitle="Payments" activeNav="Payments"><div className="payment-confirmation-state" role="status" aria-busy="true">Loading payment details...</div></DashboardLayout>
+  if (state.status === 'error') return <DashboardLayout pageTitle="Payments" activeNav="Payments"><PaymentStateMessage title="Payment details unavailable" description={state.error} groupId={groupId} role="alert" /></DashboardLayout>
+  if (!details) return <DashboardLayout pageTitle="Payments" activeNav="Payments"><PaymentStateMessage title="Payment details not found" description="This group is no longer available or the link may be incorrect." role="alert" /></DashboardLayout>
+  if (memberCount < 2 || !currentPayer || !nextPayer) return <DashboardLayout pageTitle={groupName} activeNav="Payments"><PaymentStateMessage title="This payment cannot be confirmed" description="A payment rotation needs at least two active members." groupId={groupId} role="alert" /></DashboardLayout>
+  if (!canConfirm) return <DashboardLayout pageTitle={groupName} activeNav="Payments"><PaymentStateMessage title="You can't confirm this payment" description="Only the current payer can record a payment for this group, and the backend must make the action available." groupId={groupId} role="alert" /></DashboardLayout>
 
-  if (loadState === 'loading') {
-    return (
-      <DashboardLayout pageTitle={pageTitle} activeNav="Payments">
-        <div className="payment-confirmation-state" role="status" aria-live="polite" aria-busy="true">
-          Loading payment details…
-        </div>
-      </DashboardLayout>
-    )
-  }
-
-  if (!group) {
-    return (
-      <DashboardLayout pageTitle="Payments" activeNav="Payments">
-        <PaymentStateMessage
-          title="Payment details not found"
-          description="This group is no longer available or the link may be incorrect."
-          role="alert"
-        />
-      </DashboardLayout>
-    )
-  }
-
-  if (!group.memberIds?.includes(currentUser.id)) {
-    return (
-      <DashboardLayout pageTitle={pageTitle} activeNav="Payments">
-        <PaymentStateMessage
-          title="You can’t confirm this payment"
-          description="Only members of a group can view or record its payments."
-          groupId={group.id}
-          role="alert"
-        />
-      </DashboardLayout>
-    )
-  }
-
-  if (members.length < 2 || rotationMembers.length < 2 || !currentPayer || !nextPayer) {
-    return (
-      <DashboardLayout pageTitle={pageTitle} activeNav="Payments">
-        <PaymentStateMessage
-          title="This payment cannot be confirmed"
-          description="A payment rotation needs at least two active members."
-          groupId={group.id}
-          role="alert"
-        />
-      </DashboardLayout>
-    )
-  }
-
-  if (!canConfirm) {
-    return (
-      <DashboardLayout pageTitle={pageTitle} activeNav="Payments">
-        <div className="payment-confirmation-page">
-          <Link to={`/groups/${group.id}`} className="payment-confirmation-back">
-            <ArrowLeft size={14} strokeWidth={1.8} aria-hidden="true" />
-            Back to {group.name}
-          </Link>
-          <PaymentStateMessage
-            title="You can’t confirm this payment"
-            description={`${getDisplayName(currentPayer)} is the current payer. Only the current payer can record this payment.`}
-            groupId={group.id}
-            role="alert"
-          />
-        </div>
-      </DashboardLayout>
-    )
-  }
-
-  return (
-    <DashboardLayout pageTitle={pageTitle} activeNav="Payments">
-      <div className="payment-confirmation-page">
-        <Link to={`/groups/${group.id}`} className="payment-confirmation-back">
-          <ArrowLeft size={14} strokeWidth={1.8} aria-hidden="true" />
-          Back to {group.name}
-        </Link>
-
-        <section className="payment-confirmation-heading" aria-labelledby="payment-confirmation-title">
-          <h1 id="payment-confirmation-title">Confirm payment</h1>
-          <p>Record a payment you&apos;ve already made for {group.name}.</p>
-        </section>
-
-        <div className="payment-confirmation-layout">
-          <form className="payment-details-card" onSubmit={handleSubmit} noValidate>
-            <h2>Payment details</h2>
-
-            <label className="payment-amount-card" htmlFor="payment-amount">
-              <span>Amount</span>
-              <div className="payment-amount-input">
-                <span aria-hidden="true">₹</span>
-                <input
-                  id="payment-amount"
-                  name="amount"
-                  type="text"
-                  inputMode="decimal"
-                  value={amount}
-                  onChange={handleAmountChange}
-                  aria-describedby={amountError ? 'payment-amount-error' : undefined}
-                  aria-invalid={Boolean(amountError)}
-                  placeholder="0"
-                />
-              </div>
-            </label>
-            {amountError && <p id="payment-amount-error" className="payment-form-error" role="alert">{amountError}</p>}
-
-            <div className="payment-detail-row">
-              <span>Payer</span>
-              <div className="payment-payer-value">
-                <Avatar src={currentPayer.avatar} name={currentPayer.name} sizeClass="h-9 w-9" />
-                <strong>{getDisplayName(currentPayer)}</strong>
-              </div>
-            </div>
-            <div className="payment-detail-row">
-              <span>Date</span>
-              <strong>{paymentDate}</strong>
-            </div>
-
-            <div className="payment-details-actions">
-              <button type="submit" className="payment-confirm-button" disabled={isSubmitting}>
-                {isSubmitting ? 'Recording…' : 'Confirm Payment'}
-              </button>
-              <button type="button" className="payment-cancel-button" onClick={handleCancel} disabled={isSubmitting}>
-                Cancel
-              </button>
-            </div>
-            {submitError && <p className="payment-form-error" role="alert">{submitError}</p>}
-          </form>
-
-          <div className="payment-confirmation-side">
-            <RotationPreview currentPayer={currentPayer} nextPayer={nextPayer} />
-            <RecordOnlyCard />
-          </div>
-        </div>
-      </div>
-    </DashboardLayout>
-  )
+  return <DashboardLayout pageTitle={`${groupName} / Confirm payment`} activeNav="Payments"><div className="payment-confirmation-page"><Link to={`/groups/${groupId}`} className="payment-confirmation-back"><ArrowLeft size={14} strokeWidth={1.8} aria-hidden="true" />Back to {groupName}</Link><section className="payment-confirmation-heading" aria-labelledby="payment-confirmation-title"><h1 id="payment-confirmation-title">Confirm payment</h1><p>Record a payment you've already made for {groupName}.</p></section><div className="payment-confirmation-layout"><form className="payment-details-card" onSubmit={handleSubmit} noValidate><h2>Payment details</h2><label className="payment-amount-card" htmlFor="payment-amount"><span>Amount</span><div className="payment-amount-input"><span aria-hidden="true">INR</span><input id="payment-amount" name="amount" type="text" inputMode="decimal" value={amount} onChange={(event) => { setAmount(event.target.value.replace(/[^\d.,]/g, '')); setAmountError(''); setSubmitError('') }} aria-describedby={amountError ? 'payment-amount-error' : undefined} aria-invalid={Boolean(amountError)} placeholder="0.00" /></div></label>{amountError && <p id="payment-amount-error" className="payment-form-error" role="alert">{amountError}</p>}<div className="payment-detail-row"><span>Payer</span><div className="payment-payer-value"><Avatar src={currentPayer.profile_image} name={currentPayer.display_name} sizeClass="h-9 w-9" /><strong>{currentPayer.display_name}</strong></div></div><label className="payment-detail-row payment-notes-field" htmlFor="payment-notes"><span>Notes (optional)</span><textarea id="payment-notes" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} rows={3} placeholder="Add a note about this payment" /></label><p className="payment-form-help">The server records the confirmation time and advances the saved rotation only after validation.</p><div className="payment-details-actions"><button type="submit" className="payment-confirm-button" disabled={isSubmitting}>{isSubmitting ? 'Recording...' : 'Confirm Payment'}</button><button type="button" className="payment-cancel-button" onClick={() => navigate(`/groups/${groupId}`)} disabled={isSubmitting}>Cancel</button></div>{submitError && <p className="payment-form-error" role="alert">{submitError}</p>}</form><div className="payment-confirmation-side"><RotationPreview currentPayer={currentPayer} nextPayer={nextPayer} /><RecordOnlyCard /></div></div></div></DashboardLayout>
 }

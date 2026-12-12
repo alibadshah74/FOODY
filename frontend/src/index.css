@@ -1,14 +1,14 @@
 @import "tailwindcss";
 
 @theme {
-  --color-cream: #f8efe3;
-  --color-soft-beige: #efe1ce;
-  --color-espresso: #3b200f;
+  --color-cream: #f8f0e5;
+  --color-soft-beige: #efe2d0;
+  --color-espresso: #38220f;
   --color-dark-coffee: #3b200f;
-  --color-coffee: #6b3813;
+  --color-coffee: #603813;
   --color-caramel: #713d13;
-  --color-muted: #806a59;
-  --font-display: Georgia, "Times New Roman", serif;
+  --color-muted: #765f4c;
+  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
   --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -964,6 +964,36 @@ a.auth-link:hover {
   font-weight: 500;
 }
 
+.payment-notes-field {
+  align-items: stretch;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.payment-notes-field textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid #ead9c6;
+  border-radius: 10px;
+  background: #fffaf4;
+  padding: 10px 12px;
+  color: var(--color-espresso);
+  font: inherit;
+  font-size: 13px;
+}
+
+.payment-notes-field textarea:focus-visible {
+  outline: 2px solid var(--color-coffee);
+  outline-offset: 2px;
+}
+
+.payment-form-help {
+  margin-top: 12px;
+  color: var(--color-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .payment-payer-value {
   display: flex;
   min-width: 0;
@@ -1445,6 +1475,57 @@ a.auth-link:hover {
   min-width: 0;
 }
 
+.profile-photo-control {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+}
+
+.profile-photo-actions {
+  min-width: 0;
+}
+
+.profile-photo-actions strong,
+.profile-photo-actions span {
+  display: block;
+}
+
+.profile-photo-actions strong {
+  color: var(--color-espresso);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.profile-photo-actions span {
+  margin-top: 4px;
+  color: var(--color-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.profile-photo-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.profile-photo-buttons .button-primary,
+.profile-photo-buttons .button-secondary,
+.profile-photo-buttons .profile-edit-button {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 11px;
+}
+
+.profile-photo-error {
+  margin-top: 8px;
+  color: #9d3b25;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .profile-summary-person p {
   color: var(--color-espresso);
   font-family: var(--font-display);
@@ -1605,6 +1686,10 @@ a.auth-link:hover {
   margin-top: 18px;
 }
 
+.profile-edit-form .profile-photo-control {
+  margin-bottom: 20px;
+}
+
 .profile-edit-fields {
   display: grid;
   gap: 14px;
@@ -1670,6 +1755,97 @@ a.auth-link:hover {
 /* Group dashboard flow ------------------------------------------------- */
 .group-dashboard-page {
   min-width: 0;
+}
+
+.group-details-skeleton {
+  display: grid;
+  gap: 28px;
+}
+
+.group-skeleton-heading {
+  display: grid;
+  gap: 12px;
+}
+
+.group-skeleton-line,
+.group-skeleton-block,
+.group-skeleton-circle,
+.group-skeleton-button {
+  display: block;
+  background: linear-gradient(90deg, #eee2d3 25%, #f8f0e5 50%, #eee2d3 75%);
+  background-size: 200% 100%;
+  animation: group-skeleton-shimmer 1.3s ease-in-out infinite;
+}
+
+.group-skeleton-line {
+  height: 14px;
+  border-radius: 999px;
+}
+
+.group-skeleton-title {
+  width: min(380px, 70%);
+  height: 46px;
+}
+
+.group-skeleton-meta {
+  width: 220px;
+}
+
+.group-skeleton-banner {
+  display: flex;
+  min-height: 128px;
+  align-items: center;
+  gap: 16px;
+  border-radius: 20px;
+  background: var(--color-soft-beige);
+  padding: 24px;
+}
+
+.group-skeleton-circle {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.group-skeleton-banner-line {
+  width: min(320px, 45%);
+}
+
+.group-skeleton-button {
+  width: 150px;
+  height: 44px;
+  margin-left: auto;
+  border-radius: 10px;
+}
+
+.group-skeleton-card-title {
+  width: 180px;
+  height: 28px;
+}
+
+.group-skeleton-block {
+  width: 100%;
+  height: 170px;
+  margin-top: 24px;
+  border-radius: 14px;
+}
+
+.group-skeleton-short {
+  height: 90px;
+}
+
+.group-skeleton-members {
+  height: 210px;
+}
+
+.group-skeleton-info {
+  height: 90px;
+}
+
+@keyframes group-skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
 
 .group-dashboard-heading h1 {
@@ -1800,7 +1976,7 @@ a.auth-link:hover {
 .group-dashboard-card,
 .group-dashboard-info-card {
   min-width: 0;
-  border-radius: 18px;
+  border-radius: 20px;
   background: #fff;
   padding: 24px;
 }
@@ -1837,9 +2013,9 @@ a.auth-link:hover {
 
 .group-rotation-diagram {
   position: relative;
-  width: 220px;
+  width: 222px;
   max-width: 100%;
-  height: 220px;
+  height: 208px;
   justify-self: center;
 }
 
@@ -1884,11 +2060,6 @@ a.auth-link:hover {
 
 .group-rotation-list {
   min-width: 0;
-}
-
-.group-rotation-list ol {
-  display: grid;
-  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2184,7 +2355,7 @@ a.auth-link:hover {
   }
 
   .group-dashboard-content-grid {
-    grid-template-columns: minmax(0, 2.22fr) minmax(300px, 1fr);
+    grid-template-columns: minmax(0, 1fr) 340px;
     align-items: start;
   }
 
@@ -2265,6 +2436,18 @@ a.auth-link:hover {
   .profile-summary {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .profile-photo-control {
+    align-items: flex-start;
+  }
+
+  .profile-photo-buttons {
+    align-items: stretch;
+  }
+
+  .profile-photo-buttons button {
+    flex: 1 1 auto;
   }
 
   .profile-edit-button {
@@ -2552,6 +2735,55 @@ a.auth-link:hover {
   color: var(--color-muted);
   font-size: 14px;
   line-height: 1.5;
+}
+
+.group-name-field {
+  max-width: 620px;
+  margin: 0 0 24px;
+}
+
+.group-name-field label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--color-espresso);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.group-name-field label span {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+.group-name-field input {
+  width: 100%;
+  border: 1px solid #ddd8e8;
+  border-radius: 12px;
+  background: #fff;
+  padding: 12px 14px;
+  color: var(--color-espresso);
+  font-size: 14px;
+  outline: none;
+}
+
+.group-name-field input:focus {
+  border-color: #6e5ce6;
+  box-shadow: 0 0 0 3px rgb(110 92 230 / 12%);
+}
+
+.group-name-error {
+  margin: 7px 0 0;
+  color: #b42318;
+  font-size: 12px;
+}
+
+.preview-group-name {
+  margin-top: 12px;
+  color: #6e5ce6;
+  font-size: 14px;
+  font-weight: 700;
 }
 
 .group-create-grid {

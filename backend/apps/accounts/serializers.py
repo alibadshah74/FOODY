@@ -14,40 +14,14 @@ from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import User
-
-
-MAX_PROFILE_IMAGE_SIZE = 5 * 1024 * 1024
-ALLOWED_PROFILE_IMAGE_TYPES = {
-    'image/gif',
-    'image/jpeg',
-    'image/png',
-    'image/webp',
-}
-
-
-def validate_profile_image_file(value):
-    """Apply the same conservative upload rules to every profile image path."""
-
-    if value.size > MAX_PROFILE_IMAGE_SIZE:
-        raise serializers.ValidationError('Profile image must be 5 MB or smaller.')
-
-    content_type = getattr(value, 'content_type', None)
-    if content_type not in ALLOWED_PROFILE_IMAGE_TYPES:
-        raise serializers.ValidationError(
-            'Profile image must be a JPEG, PNG, GIF, or WebP image.'
-        )
-    return value
+from .image_processing import normalize_profile_image
 
 
 class ProfileImageField(serializers.ImageField):
-    """Validate the uploaded declaration before ImageField normalizes it."""
+    """Validate the upload and normalize it before it reaches model storage."""
 
     def to_internal_value(self, data):
-        # Django's image validation can replace the uploaded content type with
-        # the type detected from the bytes. Check the client-declared type
-        # first so unsupported upload formats cannot be re-labelled as PNG/JPEG.
-        validate_profile_image_file(data)
-        return super().to_internal_value(data)
+        return super().to_internal_value(normalize_profile_image(data))
 
 
 class GenericAuthenticationError(APIException):
@@ -113,7 +87,7 @@ class RegistrationSerializer(serializers.ModelSerializer):
         return value
 
     def validate_profile_image(self, value):
-        return validate_profile_image_file(value)
+        return value
 
     def create(self, validated_data):
         password = validated_data.pop('password')
@@ -177,9 +151,21 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
         return value
 
     def validate_profile_image(self, value):
-        if value is None:
-            return value
-        return validate_profile_image_file(value)
+        return value
+
+    def update(self, instance, validated_data):
+        replacing_image = 'profile_image' in validated_data
+        previous_image = instance.profile_image if instance.profile_image else None
+        previous_image_name = previous_image.name if previous_image else None
+        storage = previous_image.storage if previous_image else None
+        updated = super().update(instance, validated_data)
+
+        new_image_name = updated.profile_image.name if updated.profile_image else None
+        if replacing_image and previous_image_name and previous_image_name != new_image_name:
+            transaction.on_commit(
+                lambda: storage.delete(previous_image_name)
+            )
+        return updated
 
 
 class ProfileResponseSerializer(serializers.Serializer):

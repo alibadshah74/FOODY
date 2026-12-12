@@ -23,6 +23,9 @@ const settingsSlice = createSlice({
     preferences: getStoredPreferences(),
   },
   reducers: {
+    clearSettings(state) {
+      state.preferences = { ...DEFAULT_PREFERENCES }
+    },
     setPreference(state, action) {
       const { key, value } = action.payload
       if (Object.prototype.hasOwnProperty.call(state.preferences, key)) {
@@ -40,6 +43,14 @@ export function persistPreferences(preferences) {
   }
 }
 
-export const { setPreference } = settingsSlice.actions
+export function clearStoredPreferences() {
+  try {
+    window.localStorage.removeItem('foody_preferences')
+  } catch {
+    // Ignore storage access errors in restricted environments
+  }
+}
+
+export const { clearSettings, setPreference } = settingsSlice.actions
 export default settingsSlice.reducer
 

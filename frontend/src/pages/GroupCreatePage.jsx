@@ -1,16 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
-import { currentUser, friendsList } from '../data/dashboardData'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { friendsApi, getApiError } from '../services/api'
+import { acceptedFriendsFailed, acceptedFriendsLoading, setAcceptedFriends } from '../store/friendsSlice'
 import {
-  getParticipantSetKey,
   setSelectedFriends,
+  setSelectedGroupName,
   toggleFriend,
 } from '../store/groupSelectionSlice'
-
-const acceptedFriends = friendsList.filter((friend) => friend.accepted !== false)
 
 function CheckBox({ checked, label, onChange }) {
   return (
@@ -24,17 +23,13 @@ function CheckBox({ checked, label, onChange }) {
   )
 }
 
-function FriendsCard({ searchQuery, onSearchChange, selectedFriendIds, onToggle, onSelectAll }) {
+function FriendsCard({ friends, searchQuery, onSearchChange, selectedFriendIds, onToggle, onSelectAll }) {
   const normalizedQuery = searchQuery.trim().toLowerCase()
   const visibleFriends = useMemo(() => {
-    if (!normalizedQuery) return acceptedFriends
+    if (!normalizedQuery) return friends
 
-    return acceptedFriends.filter(
-      (friend) =>
-        friend.name.toLowerCase().includes(normalizedQuery) ||
-        friend.email.toLowerCase().includes(normalizedQuery),
-    )
-  }, [normalizedQuery])
+    return friends.filter((friend) => friend.name.toLowerCase().includes(normalizedQuery))
+  }, [friends, normalizedQuery])
 
   const allVisibleSelected =
     visibleFriends.length > 0 && visibleFriends.every((friend) => selectedFriendIds.includes(friend.id))
@@ -58,7 +53,7 @@ function FriendsCard({ searchQuery, onSearchChange, selectedFriendIds, onToggle,
       />
 
       <div className="group-selection-meta">
-        <p>{selectedFriendIds.length} of {acceptedFriends.length} friends selected</p>
+        <p>{selectedFriendIds.length} of {friends.length} friends selected</p>
         <button
           type="button"
           onClick={onSelectAll}
@@ -82,10 +77,10 @@ function FriendsCard({ searchQuery, onSearchChange, selectedFriendIds, onToggle,
                   label={`${isSelected ? 'Remove' : 'Add'} ${friend.name}`}
                   onChange={() => onToggle(friend.id)}
                 />
-                <Avatar src={friend.avatar} name={friend.name} sizeClass="h-10 w-10" />
+                <Avatar src={friend.profile_image} name={friend.name} sizeClass="h-10 w-10" />
                 <span className="min-w-0">
                   <span className="group-friend-name">{friend.name}</span>
-                  <span className="group-friend-email">{friend.email}</span>
+                  <span className="group-friend-email">Accepted friend</span>
                 </span>
               </label>
             )
@@ -98,7 +93,7 @@ function FriendsCard({ searchQuery, onSearchChange, selectedFriendIds, onToggle,
   )
 }
 
-function ParticipantsCard({ selectedFriends, onRemove, onContinue, canContinue }) {
+function ParticipantsCard({ selectedFriends, authUser, onRemove, onContinue, canContinue }) {
   const participantCount = selectedFriends.length + 1
 
   return (
@@ -110,13 +105,13 @@ function ParticipantsCard({ selectedFriends, onRemove, onContinue, canContinue }
 
       <div className="participants-list">
         <div className="participant-row">
-          <Avatar src={currentUser.avatar} name={currentUser.name} sizeClass="h-10 w-10" />
-          <span>{currentUser.name} (you)</span>
+          <Avatar src={authUser.profile_image} name={authUser.name} sizeClass="h-10 w-10" />
+          <span>{authUser.name} (you)</span>
         </div>
 
         {selectedFriends.map((friend) => (
           <div key={friend.id} className="participant-row">
-            <Avatar src={friend.avatar} name={friend.name} sizeClass="h-10 w-10" />
+            <Avatar src={friend.profile_image} name={friend.name} sizeClass="h-10 w-10" />
             <span>{friend.name}</span>
             <button
               type="button"
@@ -157,11 +152,26 @@ export function GroupCreatePage() {
   const dispatch = useDispatch()
   const navigate = useNavigate()
   const selectedFriendIds = useSelector((state) => state.groupSelection.selectedFriendIds)
+  const savedGroupName = useSelector((state) => state.groupSelection.selectedGroupName)
+  const authUser = useSelector((state) => state.auth.user)
+  const { acceptedFriends, acceptedStatus } = useSelector((state) => state.friendsDirectory)
   const [searchQuery, setSearchQuery] = useState('')
+  const [groupName, setGroupName] = useState(savedGroupName)
+  const [groupNameError, setGroupNameError] = useState('')
+  const [friendsAttempt, setFriendsAttempt] = useState(0)
+
+  useEffect(() => {
+    if (acceptedStatus === 'ready' || acceptedStatus === 'loading') return undefined
+    dispatch(acceptedFriendsLoading())
+    friendsApi.listFriends({ page_size: 50 })
+      .then((page) => dispatch(setAcceptedFriends({ ...page, results: (page?.results ?? []).map((item) => ({ ...item.other_user, friendshipId: item.id })) })))
+      .catch((error) => dispatch(acceptedFriendsFailed(getApiError(error, 'Accepted friends could not be loaded.').message)))
+    return undefined
+  }, [acceptedStatus, dispatch, friendsAttempt])
 
   const selectedFriends = useMemo(
     () => acceptedFriends.filter((friend) => selectedFriendIds.includes(friend.id)),
-    [selectedFriendIds],
+    [acceptedFriends, selectedFriendIds],
   )
   const selectedAcceptedIds = selectedFriends.map((friend) => friend.id)
   const canContinue = selectedAcceptedIds.length > 0
@@ -176,8 +186,7 @@ export function GroupCreatePage() {
       .filter(
         (friend) =>
           !query ||
-          friend.name.toLowerCase().includes(query) ||
-          friend.email.toLowerCase().includes(query),
+          friend.name.toLowerCase().includes(query),
       )
       .map((friend) => friend.id)
     const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedFriendIds.includes(id))
@@ -193,9 +202,15 @@ export function GroupCreatePage() {
 
   function handleContinue() {
     if (!canContinue) return
-    // The canonical key is intentionally derived without creating or rotating a group.
-    const participantSetKey = getParticipantSetKey(selectedAcceptedIds)
-    navigate('/groups/preview', { state: { participantSetKey } })
+    const normalizedGroupName = groupName.trim()
+    if (normalizedGroupName.length > 100) {
+      setGroupNameError('Group names must be 100 characters or fewer.')
+      return
+    }
+    setGroupNameError('')
+    dispatch(setSelectedFriends(selectedAcceptedIds))
+    dispatch(setSelectedGroupName(normalizedGroupName))
+    navigate('/groups/preview')
   }
 
   return (
@@ -211,18 +226,38 @@ export function GroupCreatePage() {
           <p>Choose friends for this group. You’re included automatically.</p>
         </section>
 
+        <section className="group-name-field" aria-labelledby="group-name-label">
+          <label id="group-name-label" htmlFor="group-name">Group name <span>(optional)</span></label>
+          <input
+            id="group-name"
+            type="text"
+            value={groupName}
+            onChange={(event) => {
+              setGroupName(event.target.value)
+              if (groupNameError) setGroupNameError('')
+            }}
+            maxLength={100}
+            placeholder="Friday chai circle"
+            aria-invalid={Boolean(groupNameError)}
+            aria-describedby={groupNameError ? 'group-name-error' : undefined}
+          />
+          {groupNameError && <p id="group-name-error" className="group-name-error" role="alert">{groupNameError}</p>}
+        </section>
+
         <div className="group-create-grid">
-          <FriendsCard
+          {acceptedStatus === 'loading' ? <p className="group-empty-state" role="status">Loading your accepted friends…</p> : acceptedStatus === 'error' ? <div className="group-empty-state" role="alert"><p>Could not load accepted friends.</p><button type="button" className="button-secondary" onClick={() => setFriendsAttempt((current) => current + 1)}>Try again</button></div> : <FriendsCard
+            friends={acceptedFriends}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             selectedFriendIds={selectedAcceptedIds}
             onToggle={handleToggle}
             onSelectAll={handleSelectAll}
-          />
+          />}
 
           <div className="group-side-column">
             <ParticipantsCard
               selectedFriends={selectedFriends}
+              authUser={authUser}
               onRemove={handleToggle}
               onContinue={handleContinue}
               canContinue={canContinue}

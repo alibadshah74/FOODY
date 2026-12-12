@@ -19,5 +19,6 @@ urlpatterns = [
     path('groups/', include('apps.groups.urls')),
     path('rotations/', include('apps.rotations.urls')),
     path('transactions/', include('apps.transactions.urls')),
+    path('dashboard/', include('apps.dashboard.urls')),
     path('', include('apps.common.urls')),
 ]

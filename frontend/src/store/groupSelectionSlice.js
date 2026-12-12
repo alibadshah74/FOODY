@@ -1,24 +1,18 @@
 import { createSlice } from '@reduxjs/toolkit'
 
-export const CURRENT_USER_ID = 'aarav'
-
-export function getCanonicalParticipantIds(friendIds = []) {
-  return [...new Set([CURRENT_USER_ID, ...friendIds])].sort((a, b) => a.localeCompare(b))
-}
-
-export function getParticipantSetKey(friendIds = []) {
-  return getCanonicalParticipantIds(friendIds).join('|')
-}
-
 const initialState = {
-  // Demo state mirrors the reference selection and survives route changes.
-  selectedFriendIds: ['isha', 'kabir', 'meera'],
+  selectedFriendIds: [],
+  selectedGroupName: '',
 }
 
 const groupSelectionSlice = createSlice({
   name: 'groupSelection',
   initialState,
   reducers: {
+    clearGroupSelection(state) {
+      state.selectedFriendIds = []
+      state.selectedGroupName = ''
+    },
     toggleFriend(state, action) {
       const friendId = action.payload
       state.selectedFriendIds = state.selectedFriendIds.includes(friendId)
@@ -28,8 +22,16 @@ const groupSelectionSlice = createSlice({
     setSelectedFriends(state, action) {
       state.selectedFriendIds = [...new Set(action.payload)]
     },
+    setSelectedGroupName(state, action) {
+      state.selectedGroupName = typeof action.payload === 'string' ? action.payload : ''
+    },
   },
 })
 
-export const { toggleFriend, setSelectedFriends } = groupSelectionSlice.actions
+export const {
+  clearGroupSelection,
+  toggleFriend,
+  setSelectedFriends,
+  setSelectedGroupName,
+} = groupSelectionSlice.actions
 export default groupSelectionSlice.reducer

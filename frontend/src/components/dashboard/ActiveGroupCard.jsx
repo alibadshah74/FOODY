@@ -17,7 +17,7 @@ export function ActiveGroupCard({ group }) {
         </div>
 
         <Link
-          to={`/groups/${group.slug}`}
+          to={`/groups/${group.id}`}
           className="auth-link inline-flex shrink-0 items-center gap-1 pt-1 text-[12px] font-semibold transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-coffee"
         >
           <span>Open</span>

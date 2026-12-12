@@ -4,6 +4,7 @@ from django.conf import settings
 from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from rest_framework import exceptions
 from rest_framework.authentication import CSRFCheck
+from rest_framework.permissions import SAFE_METHODS
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 
@@ -19,7 +20,8 @@ class CookieJWTAuthentication(JWTAuthentication):
         user = self.get_user(validated_token)
         if validated_token.get('session_version') != str(user.auth_session_version):
             raise exceptions.AuthenticationFailed('Authentication session is no longer valid.')
-        self.enforce_csrf(request)
+        if request.method not in SAFE_METHODS:
+            self.enforce_csrf(request)
         return user, validated_token
 
     def enforce_csrf(self, request):

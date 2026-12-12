@@ -24,6 +24,9 @@ pip-wheel-metadata/
 .coverage
 .coverage.*
 htmlcov/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
 
 # Django runtime output
 db.sqlite3

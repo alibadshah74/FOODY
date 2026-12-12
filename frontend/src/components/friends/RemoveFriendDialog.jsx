@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 
 /**
- * Confirmation modal before removing a friend from the user's mock circle.
+ * Confirmation modal before removing an accepted friendship.
  */
 export function RemoveFriendDialog({ friend, onCancel, onConfirm }) {
   useEffect(() => {
@@ -46,7 +46,7 @@ export function RemoveFriendDialog({ friend, onCancel, onConfirm }) {
           </button>
           <button
             type="button"
-            onClick={() => onConfirm(friend.id)}
+            onClick={() => onConfirm(friend)}
             className="inline-flex min-h-[42px] cursor-pointer items-center justify-center rounded-[10px] bg-[#603813] px-5 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-espresso focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coffee"
           >
             Remove

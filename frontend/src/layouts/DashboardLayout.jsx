@@ -1,8 +1,8 @@
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
-import { currentUser } from '../data/dashboardData'
-import { clearLocalDemoSession, logoutDemoSession } from '../store/authSlice'
+import { authApi, clearCsrfToken } from '../services/api'
+import { sessionEnded } from '../store/authSlice'
 
 const navItems = [
   { label: 'Dashboard', to: '/dashboard' },
@@ -33,10 +33,14 @@ export function DashboardLayout({ pageTitle = 'Overview', activeNav, children })
   const navigate = useNavigate()
   const authUser = useSelector((state) => state.auth.user)
 
-  function handleLogout() {
-    clearLocalDemoSession()
-    dispatch(logoutDemoSession())
-    navigate('/login')
+  async function handleLogout() {
+    try {
+      await authApi.logout()
+    } finally {
+      clearCsrfToken()
+      dispatch(sessionEnded())
+      navigate('/login', { replace: true })
+    }
   }
 
   return (
@@ -115,7 +119,7 @@ export function DashboardLayout({ pageTitle = 'Overview', activeNav, children })
                 aria-label="Open profile and settings"
                 className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-coffee"
               >
-                <Avatar src={currentUser.avatar} name={currentUser.name} sizeClass="h-9 w-9" />
+                <Avatar src={authUser.profile_image} name={authUser.name} sizeClass="h-9 w-9" />
               </Link>
             </div>
 
@@ -143,8 +147,8 @@ export function DashboardLayout({ pageTitle = 'Overview', activeNav, children })
             aria-label="Open profile and settings"
             className="flex items-center gap-3 rounded-full pr-1 transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-coffee"
           >
-            <Avatar src={currentUser.avatar} name={currentUser.name} sizeClass="h-9 w-9" />
-                <span className="text-[13px] font-semibold text-espresso">{authUser.name}</span>
+            <Avatar src={authUser.profile_image} name={authUser.name} sizeClass="h-9 w-9" />
+            <span className="text-[13px] font-semibold text-espresso">{authUser.name}</span>
           </Link>
         </header>
 

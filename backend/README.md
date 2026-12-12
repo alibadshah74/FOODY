@@ -28,8 +28,8 @@ Required settings include:
 - `DJANGO_SECRET_KEY`
 - `DJANGO_DEBUG`
 - `DJANGO_ALLOWED_HOSTS`
-- `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`
-- `DB_SSLMODE`
+- Either `DATABASE_URL` or `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`
+- `DB_SSLMODE` when using the individual `DB_*` settings (or as the fallback for a URL without `sslmode`)
 - `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS`
 - `DJANGO_PASSWORD_RESET_FRONTEND_URL` should point to the frontend route that accepts `uid` and `token` query parameters.
 
@@ -45,7 +45,13 @@ DB_PORT=5432
 DB_SSLMODE=prefer
 ```
 
-Hosted providers commonly require `DB_SSLMODE=require` or `verify-full`. Set `DB_SSLROOTCERT` when certificate verification requires a provider CA certificate. Invalid, missing, or placeholder database settings fail during Django startup.
+Hosted providers commonly require `DB_SSLMODE=require` or `verify-full`. Neon can be configured with either its pooled connection URL or its direct connection URL:
+
+```env
+DATABASE_URL=postgresql://<user>:<password>@<neon-host>/<database>?sslmode=require
+```
+
+Use the pooled URL for normal web traffic and the direct URL for migration/admin workflows when your deployment guidance requires it. Set `DB_SSLROOTCERT` (or include `sslrootcert` in `DATABASE_URL`) when certificate verification requires a provider CA certificate. Invalid, missing, or placeholder database settings fail during Django startup. Credentials remain backend-only and must never be placed in the frontend environment.
 
 Verify connectivity without changing the database:
 
@@ -109,8 +115,26 @@ Documentation is versioned with the API:
 | `/api/v1/friend-requests/{id}/reject/` | Reject a pending request as its receiver |
 | `/api/v1/friends/` | List accepted friends |
 | `/api/v1/friends/{id}/` | Remove an accepted friendship |
+| `/api/v1/groups/resolve/` | Resolve or create a group for participants |
+| `/api/v1/groups/` | List the authenticated user's active-membership groups with pagination and filters |
+| `/api/v1/groups/{group_id}/` | Retrieve the authenticated active member's read-only group details projection |
+| `/api/v1/dashboard/` | Retrieve the authenticated user's read-only dashboard overview |
+| `/api/v1/groups/{group_id}/rotation/` | Retrieve authorized persisted rotation state |
+| `/api/v1/groups/{group_id}/sessions/` | Confirm a payment with POST or retrieve paginated history with GET |
 
-The current OpenAPI document describes the health, readiness, account, user-search, and friendship response envelopes. Friendship workflow details, status transitions, error cases, and group participant eligibility are documented in [`FRIENDSHIPS.md`](FRIENDSHIPS.md). Login and refresh return safe user data while access and refresh JWTs are set in HTTP-only cookies. Logout revokes the refresh token and clears both cookies; an already-issued short-lived access token can remain valid until its expiry, so clients should stop using the session immediately after logout and rely on verification for restoration.
+The current OpenAPI document describes the health, readiness, account, user-search, friendship, group, dashboard, rotation, payment confirmation, and transaction history response envelopes. Payment architecture, confirmation, idempotency, historical access, pagination, and Postman workflows are documented in [`TRANSACTIONS.md`](TRANSACTIONS.md). Friendship workflow details, status transitions, error cases, and group participant eligibility are documented in [`FRIENDSHIPS.md`](FRIENDSHIPS.md). Login and refresh return safe user data while access and refresh JWTs are set in HTTP-only cookies. Logout revokes the refresh token and clears both cookies; an already-issued short-lived access token can remain valid until its expiry, so clients should stop using the session immediately after logout and rely on verification for restoration.
+
+Group identity, membership history, authorized group listing, archived historical-state rules, and optional display names are documented in [`GROUPS.md`](GROUPS.md).
+
+Dashboard scope, statistics, limits, historical authorization boundaries, and
+read consistency are documented in [`DASHBOARD.md`](DASHBOARD.md).
+
+Frontend endpoint mapping, response contracts, Redux state requirements,
+cookie-JWT/CSRF handling, and refresh invalidation are
+documented in [`FRONTEND_INTEGRATION.md`](FRONTEND_INTEGRATION.md).
+
+Rotation model relationships, historical protections, migration behavior, and
+the initialization policy are documented in [`ROTATIONS.md`](ROTATIONS.md).
 
 Cookie-authenticated state-changing requests require a CSRF token. Browser clients should first call `/api/v1/accounts/csrf/`, read the returned token (the CSRF cookie is intentionally not HTTP-only), and send it in the `X-CSRFToken` header for login, logout, refresh, password changes, profile updates, friend-request decisions, and friendship removal. DRF defaults to `IsAuthenticated`; only the documented registration, recovery, CSRF bootstrap, health/readiness, login, refresh, and logout endpoints explicitly opt into public access.
 
@@ -120,7 +144,7 @@ The OpenAPI document advertises the `CookieJWTAuth` cookie security scheme, requ
 python manage.py spectacular --file .python-temp\foody-schema.yml --validate
 ```
 
-The importable Postman collection is [`docs/postman/foody-auth-profile.postman_collection.json`](../docs/postman/foody-auth-profile.postman_collection.json). Set its `baseUrl`, run the CSRF bootstrap before login, and populate `resetUid`, `resetToken`, `receiverId`, `friendshipId`, and any expired-token variables only when testing those flows. The collection includes Phase 5 friendship request, decision, listing, and removal examples; acceptance and rejection examples require logging in as the request receiver. Postman execution was not treated as verified unless run against a configured backend server; the Django suite remains the authoritative automated API verification.
+The importable Postman collection is [`docs/postman/foody-auth-profile.postman_collection.json`](../docs/postman/foody-auth-profile.postman_collection.json). Set its `baseUrl`, run the CSRF bootstrap before login, and populate `resetUid`, `resetToken`, `receiverId`, `friendshipId`, `groupId`, `paymentExpectedRotationVersion`, and `paymentIdempotencyKey` only when testing those flows. Postman collection validation is static unless a configured backend is explicitly available; the Django suite remains the authoritative automated API verification.
 
 ## Password recovery and email
 

@@ -88,8 +88,10 @@ For production deployment, set `DJANGO_DEBUG=False`, use HTTPS origins in both o
 The API server runs at <http://127.0.0.1:8000>.
 
 The versioned API namespace is `/api/v1/`. Shared health endpoints are available
-at `/api/v1/health/` and `/api/v1/readiness/`; domain endpoints will be added as
-each application is implemented.
+at `/api/v1/health/` and `/api/v1/readiness/`. Implemented group, dashboard,
+rotation, payment-history, membership, and lifecycle endpoints are indexed in
+[`backend/README.md`](backend/README.md); frontend wiring is documented in
+[`backend/FRONTEND_INTEGRATION.md`](backend/FRONTEND_INTEGRATION.md).
 
 Backend setup and API documentation details are maintained in
 [`backend/README.md`](backend/README.md).

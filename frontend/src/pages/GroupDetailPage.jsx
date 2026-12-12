@@ -1,371 +1,176 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, RotateCcw } from 'lucide-react'
-import { useSelector } from 'react-redux'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowRight } from 'lucide-react'
+import { Link, useParams } from 'react-router-dom'
+import { useDispatch, useSelector } from 'react-redux'
 import { Avatar } from '../components/Avatar'
-import { currentUser, friendsList } from '../data/dashboardData'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { getApiError, groupsApi } from '../services/api'
+import { formatApiDate, formatCurrency } from '../services/domainMappers'
+import { groupDetailsFailed, groupDetailsLoading, setGroupDetails } from '../store/groupSlice'
 
-const peopleById = new Map([
-  [currentUser.id, currentUser],
-  ...friendsList.map((friend) => [friend.id, friend]),
-])
-
-function getDisplayName(person) {
-  return person?.id === currentUser.id ? `${person.name} (you)` : person?.name ?? 'Unknown member'
-}
-
-function GroupStateMessage({ title, description, actionLabel = 'Back to Groups', actionTo = '/groups', role = 'status' }) {
+function GroupDetailsSkeleton() {
   return (
-    <section className="group-dashboard-state" role={role}>
-      <h1>{title}</h1>
-      <p>{description}</p>
-      <Link to={actionTo} className="button-primary">
-        {actionLabel}
-      </Link>
-    </section>
-  )
-}
-
-function RotationDiagram({ groupId, members, currentPayerId }) {
-  const centerX = 140
-  const centerY = 110
-  const radiusX = 74
-  const radiusY = 67
-  const markerId = `rotation-arrow-${groupId.replace(/[^a-z0-9-]/gi, '-')}`
-  const positions = members.map((person, index) => {
-    const angle = -Math.PI / 2 + (index * 2 * Math.PI) / members.length
-    return {
-      person,
-      x: centerX + radiusX * Math.cos(angle),
-      y: centerY + radiusY * Math.sin(angle),
-    }
-  })
-
-  return (
-    <div
-      className="group-rotation-diagram"
-      role="img"
-      aria-label={`Payment rotation for ${members.map((person) => person.name).join(', ')}`}
-    >
-      <svg viewBox="0 0 280 220" aria-hidden="true">
-        <defs>
-          <marker id={markerId} markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto">
-            <path d="M0,0 L7,3.5 L0,7" fill="none" stroke="#bd7335" strokeWidth="1.2" />
-          </marker>
-        </defs>
-        <ellipse
-          cx={centerX}
-          cy={centerY}
-          rx={radiusX}
-          ry={radiusY}
-          fill="none"
-          stroke="#dfb681"
-          strokeWidth="1.5"
-        />
-        {positions.map((position, index) => {
-          const nextPosition = positions[(index + 1) % positions.length]
-          return (
-            <path
-              key={`${position.person.id}-${nextPosition.person.id}`}
-              d={`M ${position.x} ${position.y} A ${radiusX} ${radiusY} 0 0 1 ${nextPosition.x} ${nextPosition.y}`}
-              fill="none"
-              stroke="#bd7335"
-              strokeOpacity="0.8"
-              strokeWidth="1.5"
-              markerEnd={`url(#${markerId})`}
-            />
-          )
-        })}
-      </svg>
-
-      <div className="group-rotation-center" aria-hidden="true">
-        <span>Payment</span>
-        <span>cycle</span>
+    <div className="group-dashboard-page group-details-skeleton" role="status" aria-busy="true" aria-label="Loading group details">
+      <div className="group-skeleton-heading"><span className="group-skeleton-line group-skeleton-title" /><span className="group-skeleton-line group-skeleton-meta" /></div>
+      <div className="group-skeleton-banner"><span className="group-skeleton-circle" /><span className="group-skeleton-line group-skeleton-banner-line" /><span className="group-skeleton-button" /></div>
+      <div className="group-dashboard-content-grid">
+        <div className="group-dashboard-main-column"><section className="group-dashboard-card"><span className="group-skeleton-line group-skeleton-card-title" /><span className="group-skeleton-block" /></section><section className="group-dashboard-card"><span className="group-skeleton-line group-skeleton-card-title" /><span className="group-skeleton-block group-skeleton-short" /></section></div>
+        <div className="group-dashboard-side-column"><section className="group-dashboard-card"><span className="group-skeleton-line group-skeleton-card-title" /><span className="group-skeleton-block group-skeleton-members" /></section><aside className="group-dashboard-info-card"><span className="group-skeleton-line group-skeleton-card-title" /><span className="group-skeleton-block group-skeleton-info" /></aside></div>
       </div>
-
-      {positions.map((position) => (
-        <div
-          key={position.person.id}
-          className={`group-rotation-node${position.person.id === currentPayerId ? ' is-current' : ''}`}
-          style={{ left: `${(position.x / 280) * 100}%`, top: `${(position.y / 220) * 100}%` }}
-        >
-          <Avatar src={position.person.avatar} name={position.person.name} sizeClass="h-10 w-10" />
-        </div>
-      ))}
     </div>
   )
 }
 
-function RotationList({ members, currentPayerId }) {
-  const currentIndex = members.findIndex((person) => person.id === currentPayerId)
-  const nextPerson = members[(currentIndex + 1) % members.length]
-  const lastPerson = members[members.length - 1]
-  const firstPerson = members[0]
+function RotationDiagram({ members, currentPayerId, nextPayerId }) {
+  if (members.length === 0) return <p className="group-empty-payments">No initialized rotation is available.</p>
+
+  const currentIndex = members.findIndex((member) => String(member.user_id) === String(currentPayerId))
+  const visualMembers = currentIndex > 0 ? [...members.slice(currentIndex), ...members.slice(0, currentIndex)] : members
+  const radiusX = 39
+  const radiusY = 38
 
   return (
-    <div className="group-rotation-list" aria-label="Payment rotation order">
-      <ol>
-        {members.map((person, index) => {
-          const isCurrent = person.id === currentPayerId
-          const isNext = person.id === nextPerson.id && !isCurrent
-
-          return (
-            <li key={person.id} className={isCurrent ? 'is-current' : ''}>
-              <span className="group-rotation-number">{String(index + 1).padStart(2, '0')}</span>
-              <span className="group-rotation-name">{person.name}</span>
-              {isCurrent && <span className="group-rotation-badge is-current">Current</span>}
-              {isNext && <span className="group-rotation-badge">Next</span>}
-            </li>
-          )
+    <div className="group-rotation-layout">
+      <div className="group-rotation-diagram" aria-label="Circular payment rotation">
+        <svg viewBox="0 0 222 208" role="img" aria-label="Clockwise payment cycle">
+          <defs>
+            <marker id="rotation-arrow" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto">
+              <path d="M0,0 L7,3.5 L0,7 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <ellipse cx="111" cy="104" rx="75" ry="72" fill="none" stroke="#dfc7aa" strokeWidth="1.5" strokeDasharray="3 5" />
+          <path d="M111 32 A75 72 0 0 1 184 110" fill="none" stroke="#c8945a" strokeWidth="1.5" markerEnd="url(#rotation-arrow)" />
+          <path d="M111 176 A75 72 0 0 1 38 98" fill="none" stroke="#c8945a" strokeWidth="1.5" markerEnd="url(#rotation-arrow)" />
+        </svg>
+        <div className="group-rotation-center"><span>Payment</span><span>Cycle</span></div>
+        {visualMembers.map((member, index) => {
+          const angle = (-Math.PI / 2) + (index * ((Math.PI * 2) / visualMembers.length))
+          const left = 50 + (Math.cos(angle) * radiusX)
+          const top = 50 + (Math.sin(angle) * radiusY)
+          const isCurrent = String(member.user_id) === String(currentPayerId)
+          return <div key={member.membership_id} className={`group-rotation-node${isCurrent ? ' is-current' : ''}`} style={{ left: `${left}%`, top: `${top}%` }}><Avatar src={member.profile_image} name={member.display_name} sizeClass="h-10 w-10" textClass="text-[10px]" /></div>
+        })}
+      </div>
+      <ol className="group-rotation-list" aria-label="Ordered payment rotation">
+        {members.map((member) => {
+          const isCurrent = String(member.user_id) === String(currentPayerId)
+          const isNext = String(member.user_id) === String(nextPayerId)
+          return <li key={member.membership_id} className={isCurrent ? 'is-current' : undefined}><span className="group-rotation-number">{String(member.position + 1).padStart(2, '0')}</span><Avatar src={member.profile_image} name={member.display_name} sizeClass="h-8 w-8" textClass="text-[10px]" /><span className="group-rotation-name">{member.display_name}</span>{isCurrent && <span className="group-rotation-badge is-current">Current</span>}{!isCurrent && isNext && <span className="group-rotation-badge">Next</span>}</li>
         })}
       </ol>
-      <p className="group-cycle-message">
-        <RotateCcw size={14} strokeWidth={1.8} aria-hidden="true" />
-        After {lastPerson.name}, the rotation returns to {firstPerson.name.split(' ')[0]}.
-      </p>
     </div>
-  )
-}
-
-function PayerBanner({ currentPayer, nextPayer, canConfirm, onConfirm }) {
-  return (
-    <section className="group-payer-banner" aria-labelledby="current-payer-heading">
-      <div className="group-current-payer">
-        <p className="group-dashboard-eyebrow">Current payer</p>
-        <div className="group-current-payer-row">
-          <Avatar src={currentPayer.avatar} name={currentPayer.name} sizeClass="h-12 w-12" />
-          <div>
-            <h2 id="current-payer-heading">{getDisplayName(currentPayer)}</h2>
-            <p>It&apos;s your turn to treat.</p>
-          </div>
-        </div>
-      </div>
-
-      <div className="group-next-payer">
-        <p className="group-dashboard-eyebrow">Next payer</p>
-        <div className="group-next-payer-row">
-          <Avatar src={nextPayer.avatar} name={nextPayer.name} sizeClass="h-9 w-9" />
-          <p>{nextPayer.name}</p>
-        </div>
-      </div>
-
-      {canConfirm ? (
-        <button type="button" onClick={onConfirm} className="group-confirm-button">
-          Confirm Payment
-        </button>
-      ) : (
-        <p className="group-payer-permission">Only the current payer can confirm a payment.</p>
-      )}
-    </section>
-  )
-}
-
-function PaymentRotationCard({ group, rotationMembers, currentPayerId }) {
-  return (
-    <section className="group-dashboard-card group-rotation-card" aria-labelledby="payment-rotation-heading">
-      <h2 id="payment-rotation-heading" className="group-dashboard-card-title">Payment rotation</h2>
-      <p className="group-dashboard-card-description">
-        The next member takes over when a payment is confirmed.
-      </p>
-
-      <div className="group-rotation-layout">
-        <RotationDiagram
-          groupId={group.id}
-          members={rotationMembers}
-          currentPayerId={currentPayerId}
-        />
-        <RotationList members={rotationMembers} currentPayerId={currentPayerId} />
-      </div>
-    </section>
-  )
-}
-
-function RecentPaymentsCard({ group, members }) {
-  const payments = (group.paymentHistory ?? [])
-    .filter((payment) => !payment.status || payment.status === 'confirmed')
-    .slice(0, 3)
-
-  return (
-    <section className="group-dashboard-card group-recent-payments-card" aria-labelledby="recent-payments-heading">
-      <div className="group-dashboard-card-heading-row">
-        <h2 id="recent-payments-heading" className="group-dashboard-card-title">Recent payments</h2>
-        <Link to={`/payments?groupId=${encodeURIComponent(group.id)}`} className="group-history-link">
-          <span className="group-history-desktop-label">View history</span>
-          <span className="group-history-mobile-label">View all</span>
-          <ArrowRight size={13} strokeWidth={2} aria-hidden="true" />
-        </Link>
-      </div>
-
-      {payments.length > 0 ? (
-        <ul className="group-payments-list">
-          {payments.map((payment) => {
-            const payer = members.find((person) => person.id === payment.payerId) ?? peopleById.get(payment.payerId)
-            return (
-              <li key={payment.id}>
-                <div className="group-payment-person">
-                  <Avatar src={payer?.avatar} name={payer?.name ?? payment.payerId} sizeClass="h-9 w-9" />
-                  <div>
-                    <p>{payer?.name ?? 'Unknown member'}</p>
-                    <span>{payment.date}</span>
-                  </div>
-                </div>
-                <strong>{payment.amount}</strong>
-              </li>
-            )
-          })}
-        </ul>
-      ) : (
-        <p className="group-empty-payments">No payments recorded for this group yet.</p>
-      )}
-    </section>
-  )
-}
-
-function MembersCard({ members }) {
-  return (
-    <section className="group-dashboard-card group-members-card" aria-labelledby="group-members-heading">
-      <h2 id="group-members-heading" className="group-dashboard-card-title">Members ({members.length})</h2>
-      <ul className="group-members-list">
-        {members.map((person) => (
-          <li key={person.id}>
-            <Avatar src={person.avatar} name={person.name} sizeClass="h-10 w-10" />
-            <div>
-              <p>{getDisplayName(person)}</p>
-              <span>{person.email}</span>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-function GroupInformationCard() {
-  return (
-    <aside className="group-dashboard-info-card">
-      <h2>Shared with your circle.</h2>
-      <p>
-        All active members can view the group and its payment history. Only the current payer can confirm a payment.
-      </p>
-    </aside>
   )
 }
 
 export function GroupDetailPage() {
   const { groupId } = useParams()
-  const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
-  const groups = useSelector((state) => state.groups.groups)
-  const [loadState, setLoadState] = useState('loading')
+  const dispatch = useDispatch()
+  const authUser = useSelector((state) => state.auth.user)
+  const cachedDetails = useSelector((state) => state.groups.details[groupId])
+  const cachedDetailsRef = useRef(cachedDetails)
+  const initialDetails = cachedDetails?.status === 'ready' ? cachedDetails.data : null
+  const [state, setState] = useState({ status: initialDetails ? 'ready' : 'loading', details: initialDetails, error: '' })
+  const requestId = useRef(0)
+  const requestController = useRef(null)
+  const inFlightRequest = useRef(null)
 
   useEffect(() => {
-    setLoadState('loading')
-    const timeoutId = window.setTimeout(() => setLoadState('ready'), 120)
-    return () => window.clearTimeout(timeoutId)
-  }, [groupId])
+    cachedDetailsRef.current = cachedDetails
+  }, [cachedDetails])
 
-  const group = groups.find((item) => item.id === groupId || item.slug === groupId)
-  const members = useMemo(
-    () => (group?.memberIds ?? []).map((id) => peopleById.get(id)).filter(Boolean),
-    [group],
-  )
-  const rotationMembers = useMemo(
-    () => (group?.rotationIds ?? []).map((id) => peopleById.get(id)).filter(Boolean),
-    [group],
-  )
-  const currentPayerId = group?.firstPayerId ?? rotationMembers[0]?.id
-  const currentPayer = rotationMembers.find((person) => person.id === currentPayerId)
-  const currentIndex = rotationMembers.findIndex((person) => person.id === currentPayerId)
-  const nextPayer = rotationMembers[(currentIndex + 1) % rotationMembers.length]
-  const canConfirm = currentPayer?.id === currentUser.id
-  const paymentConfirmed = searchParams.get('payment') === 'confirmed'
+  const loadGroup = useCallback(() => {
+    const currentRequest = ++requestId.current
+    const cachedEntry = cachedDetailsRef.current
+    const cached = cachedEntry?.status === 'ready' ? cachedEntry.data : null
+    if (cached && Date.now() - (cachedEntry.loadedAt ?? 0) < 30_000) {
+      setState({ status: 'ready', details: cached, error: '' })
+      return Promise.resolve(cached)
+    }
+    let request = inFlightRequest.current
+    if (!request || request.groupId !== groupId) {
+      requestController.current?.abort()
+      requestController.current = new AbortController()
+      request = {
+        groupId,
+        promise: groupsApi.details(groupId, { signal: requestController.current.signal }),
+      }
+      inFlightRequest.current = request
+      request.promise.finally(() => {
+        if (inFlightRequest.current === request) inFlightRequest.current = null
+      }).catch(() => {})
+    }
+    setState((current) => ({ status: current.details ? 'ready' : 'loading', details: current.details, error: '' }))
+    dispatch(groupDetailsLoading(groupId))
+    return request.promise.then((details) => {
+      if (currentRequest !== requestId.current) return details
+      dispatch(setGroupDetails({ groupId, data: details }))
+      setState({ status: 'ready', details, error: '' })
+      return details
+    }).catch((error) => {
+      if (requestController.current?.signal.aborted || currentRequest !== requestId.current) return null
+      const message = getApiError(error, 'This group could not be loaded.').message
+      dispatch(groupDetailsFailed({ groupId, error: message }))
+      setState((current) => current.details ? { ...current, status: 'ready', error: message } : { status: 'error', details: null, error: message })
+      return null
+    })
+  }, [dispatch, groupId])
 
-  const pageTitle = group?.name ? `Groups / ${group.name}` : 'Groups'
+  useEffect(() => {
+    loadGroup()
+    return () => {
+      requestId.current += 1
+    }
+  }, [groupId, loadGroup])
 
-  if (loadState === 'loading') {
-    return (
-      <DashboardLayout pageTitle={pageTitle}>
-        <div className="group-dashboard-state" role="status" aria-live="polite" aria-busy="true">
-          Loading group…
-        </div>
-      </DashboardLayout>
-    )
-  }
+  const details = state.details
+  const rotationState = details?.rotation
+  const rotationData = rotationState?.data
+  const members = details?.members ?? []
+  const orderedMembers = useMemo(() => [...(rotationData?.members ?? [])].sort((a, b) => a.position - b.position), [rotationData])
+  const currentPayer = rotationData?.operational_current_payer ?? rotationData?.historical_current_payer
+  const nextPayer = rotationData?.next_payer
+  const groupName = details?.name || 'Foody group'
+  const canConfirm = Boolean(details?.available_actions?.confirm_payment?.enabled && details?.operational)
+  const activeMemberCount = details?.active_participant_count ?? members.filter((member) => member.membership_status === 'active').length
+  const isCurrentUser = String(currentPayer?.user_id) === String(authUser?.id)
 
-  if (!group) {
-    return (
-      <DashboardLayout pageTitle="Groups">
-        <GroupStateMessage
-          title="Group not found"
-          description="This group is no longer available or the link may be incorrect."
-          role="alert"
-        />
-      </DashboardLayout>
-    )
-  }
-
-  if (!group.memberIds?.includes(currentUser.id)) {
-    return (
-      <DashboardLayout pageTitle={pageTitle}>
-        <GroupStateMessage
-          title="You can’t access this group"
-          description="Only members of a group can view its rotation and payment history."
-          role="alert"
-        />
-      </DashboardLayout>
-    )
-  }
-
-  if (members.length < 2 || rotationMembers.length < 2 || !currentPayer || !nextPayer) {
-    return (
-      <DashboardLayout pageTitle={pageTitle}>
-        <GroupStateMessage
-          title="This group needs more members"
-          description="A payment rotation needs at least two active members."
-          role="alert"
-        />
-      </DashboardLayout>
-    )
-  }
+  if (state.status === 'loading' && !details) return <DashboardLayout pageTitle="Groups" activeNav="Groups"><GroupDetailsSkeleton /></DashboardLayout>
+  if (state.status === 'error' || !details) return <DashboardLayout pageTitle="Groups" activeNav="Groups"><section className="group-dashboard-state" role="alert"><h1>Group unavailable</h1><p>{state.error || 'This group could not be loaded.'}</p><button type="button" className="button-primary" onClick={loadGroup}>Try again</button></section></DashboardLayout>
 
   return (
-    <DashboardLayout pageTitle={pageTitle}>
+    <DashboardLayout pageTitle={`Groups / ${groupName}`} activeNav="Groups">
       <div className="group-dashboard-page">
-        {paymentConfirmed && (
-          <p className="group-payment-success" role="status" aria-live="polite">
-            Payment recorded. The rotation has moved to {nextPayer.name}.
-          </p>
-        )}
+        {!details.operational && <p className="group-payment-success" role="status">This group is {details.lifecycle_status} and remains available for historical viewing.</p>}
+        {state.error && <p className="payment-form-error" role="alert">{state.error}</p>}
         <section className="group-dashboard-heading" aria-labelledby="group-dashboard-title">
-          <h1 id="group-dashboard-title">{group.name}</h1>
-          <p>{members.length} active members · {group.paymentCount ?? group.paymentHistory?.length ?? 0} payments recorded</p>
+          <h1 id="group-dashboard-title">{groupName}</h1>
+          <p>{activeMemberCount} active members · {details.statistics.confirmed_payment_count} payments recorded</p>
         </section>
 
-        <PayerBanner
-          currentPayer={currentPayer}
-          nextPayer={nextPayer}
-          canConfirm={canConfirm}
-          onConfirm={() => navigate(`/groups/${group.id}/confirm-payment`)}
-        />
+        <section className="group-payer-banner" aria-labelledby="current-payer-heading">
+          <div className="group-current-payer"><p className="group-dashboard-eyebrow">Current payer</p><div className="group-current-payer-row"><Avatar src={currentPayer?.profile_image} name={currentPayer?.display_name ?? 'Not initialized'} sizeClass="h-12 w-12" /><div><h2 id="current-payer-heading">{currentPayer?.display_name ?? 'Rotation not initialized'}{isCurrentUser && ' (you)'}</h2><p>{isCurrentUser ? 'It’s your turn to treat.' : currentPayer ? 'Current turn in the saved rotation.' : details.lifecycle_status}</p></div></div></div>
+          {nextPayer && <div className="group-next-payer"><p className="group-dashboard-eyebrow">Next payer</p><div className="group-next-payer-row"><Avatar src={nextPayer.profile_image} name={nextPayer.display_name} sizeClass="h-9 w-9" /><p>{nextPayer.display_name}{String(nextPayer.user_id) === String(authUser?.id) && ' (you)'}</p></div></div>}
+          {canConfirm ? <Link to={`/groups/${groupId}/confirm-payment`} className="group-confirm-button">Confirm Payment</Link> : <p className="group-payer-permission">Payment confirmation is unavailable for this session.</p>}
+        </section>
 
         <div className="group-dashboard-content-grid">
           <div className="group-dashboard-main-column">
-            <PaymentRotationCard
-              group={group}
-              rotationMembers={rotationMembers}
-              currentPayerId={currentPayer.id}
-            />
-            <RecentPaymentsCard group={group} members={members} />
+            <section className="group-dashboard-card group-rotation-card" aria-labelledby="payment-rotation-heading">
+              <h2 id="payment-rotation-heading" className="group-dashboard-card-title">Payment rotation</h2>
+              <p className="group-dashboard-card-description">The saved rotation comes from the backend and is never calculated or advanced in the browser.</p>
+              <RotationDiagram members={orderedMembers} currentPayerId={currentPayer?.user_id} nextPayerId={nextPayer?.user_id} />
+            </section>
+            <section className="group-dashboard-card group-recent-payments-card" aria-labelledby="recent-payments-heading">
+              <div className="group-dashboard-card-heading-row"><h2 id="recent-payments-heading" className="group-dashboard-card-title">Recent payments</h2><Link to={`/payments?groupId=${groupId}`} className="group-history-link">View history <ArrowRight size={13} strokeWidth={2} aria-hidden="true" /></Link></div>
+              {details.recent_transactions.length > 0 ? <ul className="group-payments-list">{details.recent_transactions.slice(0, 3).map((payment) => <li key={payment.id}><div className="group-payment-person"><Avatar src={payment.payer.profile_image} name={payment.payer.display_name} sizeClass="h-9 w-9" /><div><p>{payment.payer.display_name}{String(payment.payer.user_id) === String(authUser?.id) && ' (you)'}</p><span>{formatApiDate(payment.created_at)}</span></div></div><strong>{formatCurrency(payment.amount, payment.currency)}</strong></li>)}</ul> : <p className="group-empty-payments">No payments recorded for this group yet.</p>}
+            </section>
           </div>
-
           <div className="group-dashboard-side-column">
-            <MembersCard members={members} />
-            <GroupInformationCard />
+            <section className="group-dashboard-card group-members-card" aria-labelledby="group-members-heading"><h2 id="group-members-heading" className="group-dashboard-card-title">Members ({activeMemberCount})</h2><ul className="group-members-list">{members.map((member) => <li key={member.user_id}><Avatar src={member.profile_image} name={member.display_name} sizeClass="h-10 w-10" /><div><p>{member.display_name}{String(member.user_id) === String(authUser?.id) && ' (you)'}</p><span>{member.email || member.membership_status}</span></div></li>)}</ul></section>
+            <aside className="group-dashboard-info-card"><h2>Shared with your circle.</h2><p>All active members can view the group and its payment history. Only the current payer can confirm a payment.</p></aside>
           </div>
         </div>
       </div>
-
     </DashboardLayout>
   )
 }

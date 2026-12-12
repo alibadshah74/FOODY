@@ -1,8 +1,232 @@
 import axios from 'axios'
 
+const DEFAULT_API_PORT = '8000'
+const SAFE_METHODS = new Set(['get', 'head', 'options'])
+const CSRF_ENDPOINT = 'accounts/csrf/'
+const REFRESH_ENDPOINT = 'accounts/refresh/'
+const SESSION_ENDPOINTS = new Set([
+  'accounts/login/',
+  'accounts/register/',
+  'accounts/password/forgot/',
+  'accounts/password/reset/',
+  'accounts/verify/',
+])
+
+function normalizeBaseUrl(value) {
+  const baseUrl = (value || getDefaultApiBaseUrl()).trim().replace(/\/+$/, '')
+  return baseUrl.endsWith('/v1') ? `${baseUrl}/` : `${baseUrl}/v1/`
+}
+
+function getDefaultApiBaseUrl() {
+  if (typeof window === 'undefined') return `http://127.0.0.1:${DEFAULT_API_PORT}/api/v1/`
+  const hostname = window.location.hostname
+  const localHost = hostname === 'localhost' || hostname === '127.0.0.1' ? hostname : '127.0.0.1'
+  return `${window.location.protocol}//${localHost}:${DEFAULT_API_PORT}/api/v1/`
+}
+
 export const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api',
+  baseURL: normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL),
+  withCredentials: true,
+  timeout: Number(import.meta.env.VITE_API_TIMEOUT_MS) || 15000,
   headers: {
     'Content-Type': 'application/json',
   },
 })
+
+let csrfToken = null
+let csrfBootstrapPromise = null
+let refreshPromise = null
+let sessionExpiredHandler = null
+
+function getCookie(name) {
+  if (typeof document === 'undefined') return null
+  const prefix = `${name}=`
+  const cookie = document.cookie.split('; ').find((item) => item.startsWith(prefix))
+  return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : null
+}
+
+function isCsrfRequest(config) {
+  return config.url?.replace(/^\//, '') === CSRF_ENDPOINT
+}
+
+function isSessionEndpoint(config) {
+  const url = config.url?.replace(/^\//, '') ?? ''
+  return SESSION_ENDPOINTS.has(url) || url === REFRESH_ENDPOINT
+}
+
+function getResponseCsrfToken(response) {
+  return response.data?.data?.csrf_token || getCookie('csrftoken') || null
+}
+
+export function clearCsrfToken() {
+  csrfToken = null
+}
+
+export async function bootstrapCsrf() {
+  if (csrfToken) return csrfToken
+  if (!csrfBootstrapPromise) {
+    csrfBootstrapPromise = apiClient
+      .get(CSRF_ENDPOINT, { skipCsrf: true, skipAuthRefresh: true })
+      .then((response) => {
+        csrfToken = getResponseCsrfToken(response)
+        return csrfToken
+      })
+      .finally(() => {
+        csrfBootstrapPromise = null
+      })
+  }
+  return csrfBootstrapPromise
+}
+
+export function setSessionExpiredHandler(handler) {
+  sessionExpiredHandler = handler
+  return () => {
+    if (sessionExpiredHandler === handler) sessionExpiredHandler = null
+  }
+}
+
+function notifySessionExpired() {
+  clearCsrfToken()
+  sessionExpiredHandler?.()
+}
+
+async function refreshSession() {
+  if (!refreshPromise) {
+    refreshPromise = apiClient
+      .post(REFRESH_ENDPOINT, null, { skipAuthRefresh: true })
+      .finally(() => {
+        refreshPromise = null
+      })
+  }
+  return refreshPromise
+}
+
+apiClient.interceptors.request.use(async (config) => {
+  const method = (config.method || 'get').toLowerCase()
+  if (!config.skipCsrf && !SAFE_METHODS.has(method) && !isCsrfRequest(config)) {
+    const token = await bootstrapCsrf()
+    if (token) {
+      config.headers = config.headers || {}
+      config.headers['X-CSRFToken'] = token
+    }
+  }
+  return config
+})
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error.config
+    const status = error.response?.status
+
+    if (
+      status === 401 &&
+      originalRequest &&
+      !originalRequest._authRetry &&
+      !originalRequest.skipAuthRefresh &&
+      !isSessionEndpoint(originalRequest)
+    ) {
+      originalRequest._authRetry = true
+      try {
+        await refreshSession()
+        if (SAFE_METHODS.has((originalRequest.method || 'get').toLowerCase())) {
+          return apiClient(originalRequest)
+        }
+        // Refresh the cookie for the next explicit attempt, but never replay
+        // an unsafe mutation automatically (payment, profile, logout, etc.).
+        throw error
+      } catch (refreshError) {
+        if (refreshError === error) throw refreshError
+        notifySessionExpired()
+        throw refreshError
+      }
+    }
+
+    if (status === 401 && originalRequest?.url?.replace(/^\//, '') === REFRESH_ENDPOINT) {
+      notifySessionExpired()
+    }
+
+    throw error
+  },
+)
+
+export function unwrapApiResponse(response) {
+  return response?.data?.data ?? response?.data
+}
+
+export function getApiError(error, fallback = 'Something went wrong. Please try again.') {
+  if (!error?.response) {
+    return { message: 'Unable to reach Foody. Check your connection and try again.', fields: {} }
+  }
+
+  const payload = error.response.data
+  const details = payload?.error?.details
+  const fields = details && typeof details === 'object' && !Array.isArray(details)
+    ? Object.fromEntries(
+        Object.entries(details).map(([key, value]) => [
+          key,
+          Array.isArray(value) ? value.join(' ') : String(value),
+        ]),
+      )
+    : {}
+  return {
+    message: payload?.error?.message || fallback,
+    fields,
+    status: error.response.status,
+  }
+}
+
+export const authApi = {
+  register: (payload) => apiClient.post('accounts/register/', payload).then(unwrapApiResponse),
+  login: (payload) => apiClient.post('accounts/login/', payload).then(unwrapApiResponse),
+  logout: () => apiClient.post('accounts/logout/', null, { skipAuthRefresh: true }).then(unwrapApiResponse),
+  verify: () => apiClient.get('accounts/verify/').then(unwrapApiResponse),
+  profile: () => apiClient.get('accounts/profile/').then(unwrapApiResponse),
+  updateProfile: (payload, config = {}) => apiClient.patch(
+    'accounts/profile/',
+    payload,
+    typeof FormData !== 'undefined' && payload instanceof FormData
+      ? { ...config, headers: { ...config.headers, 'Content-Type': undefined } }
+      : config,
+  ).then(unwrapApiResponse),
+  changePassword: (payload) => apiClient.post('accounts/password/change/', payload).then(unwrapApiResponse),
+  forgotPassword: (payload) => apiClient.post('accounts/password/forgot/', payload).then(unwrapApiResponse),
+  resetPassword: (payload) => apiClient.post('accounts/password/reset/', payload).then(unwrapApiResponse),
+}
+
+export const friendsApi = {
+  searchUsers: (query, config = {}) => apiClient.get('users/search/', {
+    ...config,
+    params: { q: query, page_size: 50, ...config.params },
+  }).then(unwrapApiResponse),
+  listFriends: (params = {}) => apiClient.get('friends/', { params }).then(unwrapApiResponse),
+  listRequests: (direction, params = {}) => apiClient.get('friend-requests/', {
+    params: { direction, ...params },
+  }).then(unwrapApiResponse),
+  page: (url) => apiClient.get(url).then(unwrapApiResponse),
+  sendRequest: (receiverId) => apiClient.post('friend-requests/', { receiver_id: receiverId }).then(unwrapApiResponse),
+  acceptRequest: (requestId) => apiClient.post(`friend-requests/${requestId}/accept/`).then(unwrapApiResponse),
+  rejectRequest: (requestId) => apiClient.post(`friend-requests/${requestId}/reject/`).then(unwrapApiResponse),
+  removeFriend: (friendshipId) => apiClient.delete(`friends/${friendshipId}/`).then(unwrapApiResponse),
+}
+
+export const dashboardApi = {
+  get: () => apiClient.get('dashboard/').then(unwrapApiResponse),
+}
+
+export const groupsApi = {
+  list: (params = {}) => apiClient.get('groups/', { params }).then(unwrapApiResponse),
+  resolve: (participantIds, firstPayerId = undefined, config = {}) => {
+    const { groupName, ...requestConfig } = config ?? {}
+    return apiClient.post('groups/resolve/', {
+      participant_ids: participantIds,
+      ...(firstPayerId ? { first_payer_id: firstPayerId } : {}),
+      ...(groupName?.trim() ? { name: groupName.trim() } : {}),
+    }, requestConfig).then(unwrapApiResponse)
+  },
+  details: (groupId, config = {}) => apiClient.get(`groups/${groupId}/`, config).then(unwrapApiResponse),
+  rotation: (groupId) => apiClient.get(`groups/${groupId}/rotation/`).then(unwrapApiResponse),
+  history: (groupId, params = {}) => apiClient.get(`groups/${groupId}/sessions/`, { params }).then(unwrapApiResponse),
+  page: (url) => apiClient.get(url).then(unwrapApiResponse),
+  confirmPayment: (groupId, payload) => apiClient.post(`groups/${groupId}/sessions/`, payload).then(unwrapApiResponse),
+}

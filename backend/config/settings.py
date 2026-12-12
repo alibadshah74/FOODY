@@ -2,7 +2,7 @@ import os
 import re
 from pathlib import Path
 from datetime import timedelta
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
@@ -147,6 +147,7 @@ INSTALLED_APPS = [
     'apps.groups.apps.GroupsConfig',
     'apps.rotations.apps.RotationsConfig',
     'apps.transactions.apps.TransactionsConfig',
+    'apps.dashboard.apps.DashboardConfig',
     'apps.common.apps.CommonConfig',
 ]
 
@@ -227,14 +228,27 @@ REST_FRAMEWORK = {
             'DJANGO_FRIEND_REQUEST_THROTTLE_RATE',
             '5/minute',
         ),
+        'group_resolution': _env_rate(
+            'DJANGO_GROUP_RESOLUTION_THROTTLE_RATE',
+            '30/minute',
+        ),
+        'group_lifecycle': _env_rate(
+            'DJANGO_GROUP_LIFECYCLE_THROTTLE_RATE',
+            '30/minute',
+        ),
+        'payment_confirmation': _env_rate(
+            'DJANGO_PAYMENT_CONFIRMATION_THROTTLE_RATE',
+            '10/minute',
+        ),
     },
 }
 
 SPECTACULAR_SETTINGS = {
     'TITLE': 'Foody API',
     'DESCRIPTION': (
-        'Versioned API foundation for Foody. Domain endpoints will be added '
-        'as each feature is implemented.'
+        'Versioned Foody API for authenticated dashboards, authorized groups, '
+        'persisted rotations, immutable payment history, membership exit, and '
+        'approval-driven archive and restore lifecycle workflows.'
     ),
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
@@ -245,9 +259,9 @@ SPECTACULAR_SETTINGS = {
     'TAGS': [
         {'name': 'Common', 'description': 'Service health and readiness endpoints.'},
         {'name': 'Accounts', 'description': 'Account registration and identity endpoints.'},
-        {'name': 'Friendships', 'description': 'Reserved for friendship endpoints.'},
-        {'name': 'Groups', 'description': 'Reserved for group endpoints.'},
-        {'name': 'Rotations', 'description': 'Reserved for rotation endpoints.'},
+        {'name': 'Friendships', 'description': 'Friend request and friendship endpoints.'},
+        {'name': 'Groups', 'description': 'Authorized group, membership, and lifecycle endpoints.'},
+        {'name': 'Rotations', 'description': 'Read-only persisted rotation projections.'},
         {'name': 'Transactions', 'description': 'Reserved for transaction endpoints.'},
     ],
 }
@@ -283,8 +297,36 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
+def _database_from_url(database_url):
+    parsed_url = urlparse(database_url)
+    if parsed_url.scheme not in {'postgres', 'postgresql'}:
+        raise ImproperlyConfigured('DATABASE_URL must use the postgres:// or postgresql:// scheme.')
+    if not parsed_url.hostname or not parsed_url.path.strip('/'):
+        raise ImproperlyConfigured('DATABASE_URL must include a database host and name.')
+
+    query = parse_qs(parsed_url.query)
+    sslmode = query.get('sslmode', [os.getenv('DB_SSLMODE', 'require')])[0]
+    options = {'sslmode': sslmode}
+    sslrootcert = query.get('sslrootcert', [os.getenv('DB_SSLROOTCERT', '')])[0].strip()
+    if sslrootcert:
+        options['sslrootcert'] = sslrootcert
+
+    return {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': unquote(parsed_url.path.lstrip('/')),
+        'USER': unquote(parsed_url.username or ''),
+        'PASSWORD': unquote(parsed_url.password or ''),
+        'HOST': parsed_url.hostname,
+        'PORT': parsed_url.port or 5432,
+        'OPTIONS': options,
+    }
+
+
+DATABASE_URL = os.getenv('DATABASE_URL', '').strip()
 DATABASES = {
-    'default': {
+    'default': _database_from_url(DATABASE_URL)
+    if DATABASE_URL
+    else {
         'ENGINE': 'django.db.backends.postgresql',
         'NAME': _required_env('DB_NAME'),
         'USER': _required_env('DB_USER'),
@@ -348,7 +390,7 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-MEDIA_URL = 'media/'
+MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'

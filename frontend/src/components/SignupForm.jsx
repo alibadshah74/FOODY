@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { authApi, getApiError } from '../services/api'
 
 const initialValues = {
   name: '',
@@ -65,24 +66,46 @@ function FormField({ id, label, value, onChange, placeholder, error, type = 'tex
 }
 
 export function SignupForm() {
+  const navigate = useNavigate()
   const [values, setValues] = useState(initialValues)
   const [errors, setErrors] = useState({})
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [serverError, setServerError] = useState('')
 
   function handleChange(event) {
     const { name, value } = event.target
     setValues((current) => ({ ...current, [name]: value }))
-    setSubmitted(false)
+    setServerError('')
     setErrors((current) => ({ ...current, [name]: undefined }))
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     const nextErrors = validate(values)
     setErrors(nextErrors)
-    setSubmitted(Object.keys(nextErrors).length === 0)
+    setServerError('')
+    if (Object.keys(nextErrors).length > 0 || isSubmitting) return
+
+    setIsSubmitting(true)
+    try {
+      await authApi.register({
+        name: values.name.trim(),
+        email: values.email.trim(),
+        password: values.password,
+      })
+      navigate('/login', {
+        replace: true,
+        state: { message: 'Your account was created. Log in to continue.' },
+      })
+    } catch (error) {
+      const apiError = getApiError(error, 'Account creation failed. Please try again.')
+      setErrors((current) => ({ ...current, ...apiError.fields }))
+      setServerError(apiError.message)
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -100,6 +123,12 @@ export function SignupForm() {
           Your circle&apos;s next chapter starts here.
         </p>
       </div>
+
+      {serverError && (
+        <p className="mt-5 rounded-[10px] bg-[#fff1ef] px-4 py-3 text-center text-xs text-red-800" role="alert">
+          {serverError}
+        </p>
+      )}
 
       <form noValidate onSubmit={handleSubmit} className="mt-7 space-y-[17px]">
         <FormField
@@ -162,15 +191,9 @@ export function SignupForm() {
           </button>
         </FormField>
 
-        <button type="submit" className="button-primary mt-2 min-h-[52px] w-full rounded-[10px] text-[14px]">
-          Sign Up
+        <button type="submit" disabled={isSubmitting} className="button-primary mt-2 min-h-[52px] w-full rounded-[10px] text-[14px]">
+          {isSubmitting ? 'Creating account…' : 'Sign Up'}
         </button>
-
-        {submitted && (
-          <p className="text-center text-xs text-coffee" role="status">
-            Your account details are ready to submit.
-          </p>
-        )}
       </form>
 
       <p className="mx-auto mt-7 max-w-[260px] text-center text-[11px] leading-[1.45] text-muted">

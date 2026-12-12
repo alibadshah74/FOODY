@@ -1,43 +1,135 @@
 import { createSlice } from '@reduxjs/toolkit'
 
-// The directory starts empty for the empty-state demo. The friend records remain
-// in dashboardData so populated states and group selection can reuse them.
+const emptyPage = {
+  results: [],
+  count: 0,
+  next: null,
+  previous: null,
+}
+
 const initialState = {
-  acceptedFriendIds: [],
-  pendingFriendIds: [],
-  status: 'ready',
+  acceptedFriends: [],
+  acceptedPage: emptyPage,
+  incomingRequests: [],
+  incomingPage: emptyPage,
+  outgoingRequests: [],
+  outgoingPage: emptyPage,
+  acceptedStatus: 'idle',
+  requestsStatus: 'idle',
+  mutationStatus: 'idle',
   error: null,
+}
+
+function updatePage(target, page) {
+  target.results = page?.results ?? []
+  target.count = page?.count ?? target.results.length
+  target.next = page?.next ?? null
+  target.previous = page?.previous ?? null
 }
 
 const friendsSlice = createSlice({
   name: 'friendsDirectory',
   initialState,
   reducers: {
-    setAcceptedFriendIds(state, action) {
-      state.acceptedFriendIds = [...new Set(action.payload)]
-      state.status = 'ready'
+    clearFriends() {
+      return initialState
+    },
+    acceptedFriendsLoading(state) {
+      state.acceptedStatus = 'loading'
       state.error = null
     },
-    removeAcceptedFriend(state, action) {
-      state.acceptedFriendIds = state.acceptedFriendIds.filter((id) => id !== action.payload)
+    setAcceptedFriends(state, action) {
+      const page = action.payload ?? emptyPage
+      state.acceptedFriends = page.results ?? []
+      updatePage(state.acceptedPage, page)
+      state.acceptedStatus = 'ready'
+      state.error = null
     },
-    markFriendPending(state, action) {
-      if (!state.pendingFriendIds.includes(action.payload)) {
-        state.pendingFriendIds.push(action.payload)
-      }
+    appendAcceptedFriends(state, action) {
+      const page = action.payload ?? emptyPage
+      state.acceptedFriends = [...state.acceptedFriends, ...(page.results ?? [])]
+      updatePage(state.acceptedPage, { ...page, results: state.acceptedFriends })
     },
-    setFriendsStatus(state, action) {
-      state.status = action.payload.status
-      state.error = action.payload.error ?? null
+    acceptedFriendsFailed(state, action) {
+      state.acceptedStatus = 'error'
+      state.error = action.payload ?? 'We could not load your friends right now.'
+    },
+    requestsLoading(state) {
+      state.requestsStatus = 'loading'
+      state.error = null
+    },
+    requestsFailed(state, action) {
+      state.requestsStatus = 'error'
+      state.error = action.payload ?? 'Friend requests could not be loaded.'
+    },
+    setIncomingRequests(state, action) {
+      const page = action.payload ?? emptyPage
+      state.incomingRequests = page.results ?? []
+      updatePage(state.incomingPage, page)
+      state.requestsStatus = 'ready'
+      state.error = null
+    },
+    appendIncomingRequests(state, action) {
+      const page = action.payload ?? emptyPage
+      state.incomingRequests = [...state.incomingRequests, ...(page.results ?? [])]
+      updatePage(state.incomingPage, { ...page, results: state.incomingRequests })
+    },
+    setOutgoingRequests(state, action) {
+      const page = action.payload ?? emptyPage
+      state.outgoingRequests = page.results ?? []
+      updatePage(state.outgoingPage, page)
+      state.requestsStatus = 'ready'
+      state.error = null
+    },
+    appendOutgoingRequests(state, action) {
+      const page = action.payload ?? emptyPage
+      state.outgoingRequests = [...state.outgoingRequests, ...(page.results ?? [])]
+      updatePage(state.outgoingPage, { ...page, results: state.outgoingRequests })
+    },
+    friendMutationStarted(state) {
+      state.mutationStatus = 'loading'
+      state.error = null
+    },
+    friendMutationFinished(state) {
+      state.mutationStatus = 'idle'
+    },
+    friendMutationFailed(state, action) {
+      state.mutationStatus = 'error'
+      state.error = action.payload ?? 'That friend action could not be completed.'
+    },
+    removeFriendFromState(state, action) {
+      state.acceptedFriends = state.acceptedFriends.filter(
+        (friend) => friend.friendshipId !== action.payload,
+      )
+      state.acceptedPage.results = state.acceptedFriends
+      state.acceptedPage.count = state.acceptedFriends.length
+    },
+    removeRequestFromState(state, action) {
+      state.incomingRequests = state.incomingRequests.filter((request) => request.id !== action.payload)
+      state.outgoingRequests = state.outgoingRequests.filter((request) => request.id !== action.payload)
+      state.incomingPage.results = state.incomingRequests
+      state.outgoingPage.results = state.outgoingRequests
     },
   },
 })
 
 export const {
-  markFriendPending,
-  removeAcceptedFriend,
-  setAcceptedFriendIds,
-  setFriendsStatus,
+  acceptedFriendsFailed,
+  acceptedFriendsLoading,
+  appendAcceptedFriends,
+  appendIncomingRequests,
+  appendOutgoingRequests,
+  clearFriends,
+  friendMutationFailed,
+  friendMutationFinished,
+  friendMutationStarted,
+  removeFriendFromState,
+  removeRequestFromState,
+  requestsLoading,
+  requestsFailed,
+  setAcceptedFriends,
+  setIncomingRequests,
+  setOutgoingRequests,
 } = friendsSlice.actions
 
 export default friendsSlice.reducer
