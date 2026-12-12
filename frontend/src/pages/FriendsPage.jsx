@@ -5,7 +5,9 @@ import { Link } from 'react-router-dom'
 import { FriendCard } from '../components/friends/FriendCard'
 import { PendingFriendRequestCard } from '../components/friends/PendingFriendRequestCard'
 import { RemoveFriendDialog } from '../components/friends/RemoveFriendDialog'
+import { FriendsSkeleton } from '../components/skeletons/PageSkeletons'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { isFresh } from '../services/cache'
 import { friendsApi, getApiError } from '../services/api'
 import {
   acceptedFriendsFailed,
@@ -42,6 +44,7 @@ export function FriendsPage() {
     outgoingPage,
     acceptedStatus,
     requestsStatus,
+    lastLoadedAt,
     error,
   } = useSelector((state) => state.friendsDirectory)
   const [searchQuery, setSearchQuery] = useState('')
@@ -72,8 +75,10 @@ export function FriendsPage() {
   }, [dispatch])
 
   useEffect(() => {
-    loadDirectory(true)
-  }, [loadDirectory])
+    if (isFresh(lastLoadedAt)) return undefined
+    loadDirectory(!lastLoadedAt)
+    return undefined
+  }, [lastLoadedAt, loadDirectory])
 
   const visibleFriends = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -134,6 +139,11 @@ export function FriendsPage() {
 
   const isLoading = acceptedStatus === 'loading'
   const hasAcceptedFriends = acceptedFriends.length > 0
+  const isInitialLoading = (acceptedStatus === 'loading' || requestsStatus === 'loading') && !lastLoadedAt
+
+  if (isInitialLoading) {
+    return <DashboardLayout pageTitle="Your circle / Friends"><FriendsSkeleton /></DashboardLayout>
+  }
 
   return (
     <DashboardLayout pageTitle="Your circle / Friends">

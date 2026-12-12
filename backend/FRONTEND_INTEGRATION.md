@@ -37,9 +37,10 @@ requests must include credentials so the HTTP-only access and refresh cookies
 are sent. First call `GET /api/v1/accounts/csrf/`; store
 `data.csrf_token` or read the non-HTTP-only CSRF cookie, then send
 `X-CSRFToken` on every unsafe request. Safe GET requests do not require the
-header. A 401 should clear local authenticated state and follow the existing
-refresh/logout policy; a 403 is an authenticated authorization or CSRF failure;
-404 is intentionally also used for unauthorized group/request IDs.
+header. A 401 first uses the one shared refresh request; the client clears
+authenticated state only when that refresh is expired, revoked, or invalid. A
+403 is an authenticated authorization or CSRF failure; 404 is intentionally
+also used for unauthorized group/request IDs.
 
 ```js
 const api = axios.create({

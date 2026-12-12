@@ -26,6 +26,7 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+from rest_framework_simplejwt.utils import aware_utcnow, datetime_to_epoch
 
 from apps.common.responses import success_response
 from apps.friendships.models import Friendship
@@ -76,6 +77,8 @@ ERROR_RESPONSE = OpenApiResponse(
     description='Standard Foody error response.',
 )
 
+SESSION_EXPIRY_CLAIM = 'session_expires_at'
+
 
 class UserSearchPagination(PageNumberPagination):
     page_size = 20
@@ -84,10 +87,24 @@ class UserSearchPagination(PageNumberPagination):
 
 
 def _set_auth_cookies(response, refresh):
+    session_expires_at = _session_expires_at(refresh)
+    now_epoch = datetime_to_epoch(aware_utcnow())
+    access_token = refresh.access_token
+    # A refresh near the absolute session boundary must not mint an access
+    # token that survives beyond the seven-day session deadline.
+    access_token['exp'] = min(access_token['exp'], session_expires_at)
+    access_max_age = min(
+        int(settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'].total_seconds()),
+        max(0, session_expires_at - now_epoch),
+    )
+    refresh_max_age = min(
+        int(settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME'].total_seconds()),
+        max(0, session_expires_at - now_epoch),
+    )
     response.set_cookie(
         settings.AUTH_COOKIE_NAME,
-        str(refresh.access_token),
-        max_age=int(settings.SIMPLE_JWT['ACCESS_TOKEN_LIFETIME'].total_seconds()),
+        str(access_token),
+        max_age=access_max_age,
         httponly=settings.AUTH_COOKIE_HTTPONLY,
         secure=settings.AUTH_COOKIE_SECURE,
         samesite=settings.AUTH_COOKIE_SAMESITE,
@@ -97,7 +114,7 @@ def _set_auth_cookies(response, refresh):
     response.set_cookie(
         settings.REFRESH_COOKIE_NAME,
         str(refresh),
-        max_age=int(settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME'].total_seconds()),
+        max_age=refresh_max_age,
         httponly=settings.REFRESH_COOKIE_HTTPONLY,
         secure=settings.REFRESH_COOKIE_SECURE,
         samesite=settings.REFRESH_COOKIE_SAMESITE,
@@ -159,13 +176,37 @@ def _get_active_refresh_token(request):
         or refresh.payload.get('session_version') != str(user.auth_session_version)
     ):
         raise InvalidRefreshTokenError()
+    if datetime_to_epoch(aware_utcnow()) >= _session_expires_at(refresh):
+        raise InvalidRefreshTokenError()
     return refresh, user
 
 
 def _new_refresh_token(user):
     refresh = RefreshToken.for_user(user)
     refresh['session_version'] = str(user.auth_session_version)
+    refresh[SESSION_EXPIRY_CLAIM] = datetime_to_epoch(
+        aware_utcnow() + settings.JWT_SESSION_MAX_DURATION
+    )
     return refresh
+
+
+def _session_expires_at(token):
+    """Return the absolute session deadline, including for pre-deployment tokens."""
+
+    claim = token.payload.get(SESSION_EXPIRY_CLAIM)
+    if claim is not None:
+        try:
+            return int(claim)
+        except (TypeError, ValueError) as exc:
+            raise InvalidRefreshTokenError() from exc
+
+    # Refresh tokens issued before the absolute-session claim was introduced
+    # remain compatible, but their original iat still bounds them to seven days.
+    issued_at = token.payload.get('iat')
+    try:
+        return int(issued_at) + int(settings.JWT_SESSION_MAX_DURATION.total_seconds())
+    except (TypeError, ValueError) as exc:
+        raise InvalidRefreshTokenError() from exc
 
 
 def _revoke_user_sessions(user):
@@ -521,6 +562,7 @@ def refresh(request):
     _enforce_csrf(request)
 
     with transaction.atomic():
+        session_expires_at = _session_expires_at(refresh_token)
         # Blacklist the submitted token before changing its payload. The
         # rotated token receives a new JTI and is registered as outstanding.
         refresh_token.blacklist()
@@ -528,6 +570,8 @@ def refresh(request):
         refresh_token.set_exp()
         refresh_token.set_iat()
         refresh_token['session_version'] = str(user.auth_session_version)
+        refresh_token[SESSION_EXPIRY_CLAIM] = session_expires_at
+        refresh_token['exp'] = min(refresh_token['exp'], refresh_token[SESSION_EXPIRY_CLAIM])
         refresh_token.outstand()
 
         response = success_response(

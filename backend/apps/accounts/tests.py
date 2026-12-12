@@ -8,6 +8,7 @@ from django.core.cache import cache
 from django.core import mail
 from django.contrib.auth.tokens import default_token_generator
 from django.db import IntegrityError, transaction
+from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils.encoding import force_bytes
@@ -18,6 +19,7 @@ from rest_framework.test import APIClient, APIRequestFactory
 from rest_framework.views import APIView
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
+from rest_framework_simplejwt.utils import aware_utcnow, datetime_to_epoch
 
 from apps.friendships.models import Friendship
 
@@ -137,7 +139,7 @@ class RegistrationApiTests(TestCase):
 
         self.assertEqual(response.status_code, 201)
         user = User.objects.get(email='image@example.com')
-        self.assertTrue(user.profile_image.name.startswith('profile-images/'))
+        self.assertTrue(user.profile_image.name.startswith('foody/profile_photos/'))
 
     def test_duplicate_registration_is_rejected_without_creating_another_account(self):
         User.objects.create_user(
@@ -425,6 +427,61 @@ class JwtLifecycleApiTests(TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertFalse(response.data['success'])
 
+    def test_refresh_rotation_preserves_the_absolute_seven_day_session_deadline(self):
+        login_response = self._login()
+        deadline = datetime_to_epoch(aware_utcnow() + timedelta(hours=1))
+        refresh = RefreshToken(login_response.cookies[settings.REFRESH_COOKIE_NAME].value)
+        refresh['session_expires_at'] = deadline
+        self.client.cookies[settings.REFRESH_COOKIE_NAME] = str(refresh)
+
+        response = self.client.post(
+            '/api/v1/accounts/refresh/',
+            {},
+            format='json',
+            HTTP_X_CSRFTOKEN=self._csrf_token(),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        rotated = RefreshToken(response.cookies[settings.REFRESH_COOKIE_NAME].value)
+        self.assertEqual(rotated['session_expires_at'], deadline)
+        self.assertLessEqual(rotated['exp'], deadline)
+        self.assertLess(
+            int(response.cookies[settings.REFRESH_COOKIE_NAME]['max-age']),
+            int(settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME'].total_seconds()),
+        )
+
+    def test_refresh_rejects_a_refresh_token_past_the_absolute_session_deadline(self):
+        refresh = RefreshToken.for_user(self.user)
+        refresh['session_expires_at'] = datetime_to_epoch(aware_utcnow() - timedelta(seconds=1))
+        self.client.cookies[settings.REFRESH_COOKIE_NAME] = str(refresh)
+
+        response = self.client.post(
+            '/api/v1/accounts/refresh/',
+            {},
+            format='json',
+            HTTP_X_CSRFTOKEN=self._csrf_token(),
+        )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertFalse(response.data['success'])
+
+    def test_legacy_refresh_rotation_uses_the_original_issue_time_for_the_deadline(self):
+        refresh = RefreshToken.for_user(self.user)
+        refresh['session_version'] = str(self.user.auth_session_version)
+        original_deadline = int(refresh['iat']) + int(settings.JWT_SESSION_MAX_DURATION.total_seconds())
+        self.client.cookies[settings.REFRESH_COOKIE_NAME] = str(refresh)
+
+        response = self.client.post(
+            '/api/v1/accounts/refresh/',
+            {},
+            format='json',
+            HTTP_X_CSRFTOKEN=self._csrf_token(),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        rotated = RefreshToken(response.cookies[settings.REFRESH_COOKIE_NAME].value)
+        self.assertEqual(rotated['session_expires_at'], original_deadline)
+
     def test_verify_restores_a_valid_session_and_rejects_expired_access(self):
         self._login()
 
@@ -606,9 +663,64 @@ class ProfileApiTests(TestCase):
         self.assertTrue(self.user.is_active)
         self.assertFalse(self.user.is_staff)
         self.assertEqual(self.user.password, original_password_hash)
-        self.assertTrue(self.user.profile_image.name.startswith('profile-images/'))
+        self.assertTrue(self.user.profile_image.name.startswith('foody/profile_photos/'))
         self.assertEqual(response.data['data']['name'], 'Updated Profile Person')
         self.assertNotIn('password', response.data['data'])
+
+    def test_profile_image_replacement_deletes_the_obsolete_stored_file_after_save(self):
+        self.user.profile_image.save(
+            'foody/profile_photos/old-avatar.webp',
+            ContentFile(b'old-avatar'),
+            save=True,
+        )
+        old_name = self.user.profile_image.name
+        storage = self.user.profile_image.storage
+        self._login()
+        image = SimpleUploadedFile(
+            'replacement.png',
+            base64.b64decode(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+            ),
+            content_type='image/png',
+        )
+
+        with patch.object(storage, 'delete') as delete:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.patch(
+                    '/api/v1/accounts/profile/',
+                    {'profile_image': image},
+                    format='multipart',
+                    HTTP_X_CSRFTOKEN=self._csrf_token(),
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertNotEqual(self.user.profile_image.name, old_name)
+        delete.assert_called_once_with(old_name)
+
+    def test_profile_image_removal_deletes_the_stored_file_after_save(self):
+        self.user.profile_image.save(
+            'foody/profile_photos/remove-avatar.webp',
+            ContentFile(b'remove-avatar'),
+            save=True,
+        )
+        old_name = self.user.profile_image.name
+        storage = self.user.profile_image.storage
+        self._login()
+
+        with patch.object(storage, 'delete') as delete:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.patch(
+                    '/api/v1/accounts/profile/',
+                    {'profile_image': None},
+                    format='json',
+                    HTTP_X_CSRFTOKEN=self._csrf_token(),
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.profile_image)
+        delete.assert_called_once_with(old_name)
 
     def test_profile_update_rejects_blank_name(self):
         self._login()

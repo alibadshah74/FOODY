@@ -3,11 +3,12 @@ import { ArrowLeft } from 'lucide-react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
+import { PaymentConfirmationSkeleton } from '../components/skeletons/PageSkeletons'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import { dashboardApi, getApiError, groupsApi } from '../services/api'
-import { mapGroupSummary } from '../services/domainMappers'
+import { isFresh } from '../services/cache'
 import { dashboardFailed, setDashboard } from '../store/dashboardSlice'
-import { setGroupDetails, setGroupRotation, setGroupsPage } from '../store/groupSlice'
+import { groupsInvalidated, setGroupDetails, setGroupRotation } from '../store/groupSlice'
 import { setTransactions } from '../store/transactionsSlice'
 
 function parsePaymentAmount(value) {
@@ -39,7 +40,8 @@ export function PaymentConfirmationPage() {
   const navigate = useNavigate()
   const dispatch = useDispatch()
   const authUser = useSelector((state) => state.auth.user)
-  const [state, setState] = useState({ status: 'loading', details: null, rotation: null, error: '' })
+  const cachedDetails = useSelector((state) => state.groups.details[groupId])
+  const [state, setState] = useState(() => cachedDetails && isFresh(cachedDetails.loadedAt) ? { status: 'ready', details: cachedDetails.data, rotation: cachedDetails.data?.rotation ?? null, error: '' } : { status: 'loading', details: null, rotation: null, error: '' })
   const [amount, setAmount] = useState('')
   const [notes, setNotes] = useState('')
   const [amountError, setAmountError] = useState('')
@@ -50,18 +52,22 @@ export function PaymentConfirmationPage() {
 
   const loadGroup = useCallback(async () => {
     const currentRequest = ++requestId.current
+    if (cachedDetails && isFresh(cachedDetails.loadedAt)) {
+      setState({ status: 'ready', details: cachedDetails.data, rotation: cachedDetails.data?.rotation ?? null, error: '' })
+      return
+    }
     setState({ status: 'loading', details: null, rotation: null, error: '' })
     try {
-      const [details, rotation] = await Promise.all([groupsApi.details(groupId), groupsApi.rotation(groupId)])
+      const details = await groupsApi.details(groupId)
       if (currentRequest !== requestId.current) return
       dispatch(setGroupDetails({ groupId, data: details }))
-      dispatch(setGroupRotation({ groupId, data: rotation }))
-      setState({ status: 'ready', details, rotation, error: '' })
+      dispatch(setGroupRotation({ groupId, data: details.rotation }))
+      setState({ status: 'ready', details, rotation: details.rotation, error: '' })
     } catch (error) {
       if (currentRequest !== requestId.current) return
       setState({ status: 'error', details: null, rotation: null, error: getApiError(error, 'Payment details could not be loaded.').message })
     }
-  }, [dispatch, groupId])
+  }, [cachedDetails, dispatch, groupId])
 
   useEffect(() => {
     loadGroup()
@@ -91,14 +97,16 @@ export function PaymentConfirmationPage() {
     groupsApi.confirmPayment(groupId, { amount: parsedAmount.toFixed(2), notes: notes.trim() || null, idempotency_key: getIdempotencyKey(idempotencyKeyRef), expected_rotation_version: rotationData.version })
       .then(async () => {
         if (submitRequest !== requestId.current) return
-        const [dashboardResult, groupsResult, detailsResult, rotationResult, historyResult] = await Promise.allSettled([dashboardApi.get(), groupsApi.list({ page_size: 50 }), groupsApi.details(groupId), groupsApi.rotation(groupId), groupsApi.history(groupId, { page_size: 20 })])
+        const [dashboardResult, detailsResult, historyResult] = await Promise.allSettled([dashboardApi.get(), groupsApi.details(groupId), groupsApi.history(groupId, { page_size: 20 })])
         if (submitRequest !== requestId.current) return
         if (dashboardResult.status === 'fulfilled') dispatch(setDashboard(dashboardResult.value))
         else dispatch(dashboardFailed(getApiError(dashboardResult.reason).message))
-        if (groupsResult.status === 'fulfilled') { const page = groupsResult.value; dispatch(setGroupsPage({ ...page, results: (page?.results ?? []).map(mapGroupSummary) })) }
-        if (detailsResult.status === 'fulfilled') dispatch(setGroupDetails({ groupId, data: detailsResult.value }))
-        if (rotationResult.status === 'fulfilled') dispatch(setGroupRotation({ groupId, data: rotationResult.value }))
+        if (detailsResult.status === 'fulfilled') {
+          dispatch(setGroupDetails({ groupId, data: detailsResult.value }))
+          dispatch(setGroupRotation({ groupId, data: detailsResult.value.rotation }))
+        }
         if (historyResult.status === 'fulfilled') dispatch(setTransactions({ groupId, page: historyResult.value }))
+        dispatch(groupsInvalidated())
         navigate(`/groups/${groupId}?payment=confirmed`, { replace: true })
       })
       .catch((error) => {
@@ -110,7 +118,7 @@ export function PaymentConfirmationPage() {
       .finally(() => setIsSubmitting(false))
   }
 
-  if (state.status === 'loading') return <DashboardLayout pageTitle="Payments" activeNav="Payments"><div className="payment-confirmation-state" role="status" aria-busy="true">Loading payment details...</div></DashboardLayout>
+  if (state.status === 'loading') return <DashboardLayout pageTitle="Payments" activeNav="Payments"><PaymentConfirmationSkeleton /></DashboardLayout>
   if (state.status === 'error') return <DashboardLayout pageTitle="Payments" activeNav="Payments"><PaymentStateMessage title="Payment details unavailable" description={state.error} groupId={groupId} role="alert" /></DashboardLayout>
   if (!details) return <DashboardLayout pageTitle="Payments" activeNav="Payments"><PaymentStateMessage title="Payment details not found" description="This group is no longer available or the link may be incorrect." role="alert" /></DashboardLayout>
   if (memberCount < 2 || !currentPayer || !nextPayer) return <DashboardLayout pageTitle={groupName} activeNav="Payments"><PaymentStateMessage title="This payment cannot be confirmed" description="A payment rotation needs at least two active members." groupId={groupId} role="alert" /></DashboardLayout>

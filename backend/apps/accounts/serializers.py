@@ -1,6 +1,7 @@
 """Serializers for public account operations."""
 
 import binascii
+import logging
 
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
@@ -15,6 +16,9 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import User
 from .image_processing import normalize_profile_image
+
+
+logger = logging.getLogger(__name__)
 
 
 class ProfileImageField(serializers.ImageField):
@@ -163,9 +167,25 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
         new_image_name = updated.profile_image.name if updated.profile_image else None
         if replacing_image and previous_image_name and previous_image_name != new_image_name:
             transaction.on_commit(
-                lambda: storage.delete(previous_image_name)
+                lambda storage=storage, image_name=previous_image_name: _delete_obsolete_profile_image(
+                    storage,
+                    image_name,
+                )
             )
         return updated
+
+
+def _delete_obsolete_profile_image(storage, image_name):
+    """Delete a replaced image after commit without masking a successful save."""
+
+    if storage is None or not image_name:
+        return
+    try:
+        storage.delete(image_name)
+    except Exception:  # pragma: no cover - provider/network failures are deployment-specific
+        # The database now points at the replacement, so do not turn a successful
+        # profile update into a 500 merely because a remote cleanup retried later.
+        logger.warning('Unable to delete obsolete profile image from storage.', exc_info=True)
 
 
 class ProfileResponseSerializer(serializers.Serializer):

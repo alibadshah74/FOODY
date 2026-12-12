@@ -16,6 +16,7 @@ const initialState = {
   outgoingPage: emptyPage,
   acceptedStatus: 'idle',
   requestsStatus: 'idle',
+  lastLoadedAt: null,
   mutationStatus: 'idle',
   error: null,
 }
@@ -35,7 +36,7 @@ const friendsSlice = createSlice({
       return initialState
     },
     acceptedFriendsLoading(state) {
-      state.acceptedStatus = 'loading'
+      state.acceptedStatus = state.acceptedFriends.length ? 'refreshing' : 'loading'
       state.error = null
     },
     setAcceptedFriends(state, action) {
@@ -55,7 +56,7 @@ const friendsSlice = createSlice({
       state.error = action.payload ?? 'We could not load your friends right now.'
     },
     requestsLoading(state) {
-      state.requestsStatus = 'loading'
+      state.requestsStatus = state.incomingRequests.length || state.outgoingRequests.length ? 'refreshing' : 'loading'
       state.error = null
     },
     requestsFailed(state, action) {
@@ -80,6 +81,12 @@ const friendsSlice = createSlice({
       updatePage(state.outgoingPage, page)
       state.requestsStatus = 'ready'
       state.error = null
+      state.lastLoadedAt = Date.now()
+    },
+    friendsInvalidated(state) {
+      state.acceptedStatus = state.acceptedFriends.length ? 'stale' : 'idle'
+      state.requestsStatus = state.incomingRequests.length || state.outgoingRequests.length ? 'stale' : 'idle'
+      state.lastLoadedAt = 0
     },
     appendOutgoingRequests(state, action) {
       const page = action.payload ?? emptyPage
@@ -123,6 +130,7 @@ export const {
   friendMutationFailed,
   friendMutationFinished,
   friendMutationStarted,
+  friendsInvalidated,
   removeFriendFromState,
   removeRequestFromState,
   requestsLoading,

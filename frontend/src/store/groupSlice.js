@@ -7,6 +7,7 @@ const initialState = {
   previous: null,
   status: 'idle',
   error: null,
+  lastLoadedAt: null,
   details: {},
   rotations: {},
 }
@@ -19,8 +20,13 @@ const groupSlice = createSlice({
       return initialState
     },
     groupsLoading(state) {
-      state.status = 'loading'
+      state.status = state.groups.length ? 'refreshing' : 'loading'
       state.error = null
+    },
+    groupsInvalidated(state) {
+      state.status = state.groups.length ? 'stale' : 'idle'
+      state.lastLoadedAt = 0
+      Object.values(state.details).forEach((entry) => { entry.loadedAt = 0 })
     },
     setGroupsPage(state, action) {
       const page = action.payload ?? {}
@@ -30,6 +36,7 @@ const groupSlice = createSlice({
       state.previous = page.previous ?? null
       state.status = 'ready'
       state.error = null
+      state.lastLoadedAt = Date.now()
     },
     appendGroupsPage(state, action) {
       const page = action.payload ?? {}
@@ -37,9 +44,10 @@ const groupSlice = createSlice({
       state.count = page.count ?? state.groups.length
       state.next = page.next ?? null
       state.previous = page.previous ?? null
+      state.lastLoadedAt = Date.now()
     },
     groupsFailed(state, action) {
-      state.status = 'error'
+      state.status = state.groups.length ? 'ready' : 'error'
       state.error = action.payload ?? 'Groups could not be loaded.'
     },
     setGroupDetails(state, action) {
@@ -74,6 +82,7 @@ export const {
   groupDetailsLoading,
   groupRotationFailed,
   groupRotationLoading,
+  groupsInvalidated,
   groupsFailed,
   groupsLoading,
   setGroupDetails,

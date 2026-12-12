@@ -32,6 +32,25 @@ Required settings include:
 - `DB_SSLMODE` when using the individual `DB_*` settings (or as the fallback for a URL without `sslmode`)
 - `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS`
 - `DJANGO_PASSWORD_RESET_FRONTEND_URL` should point to the frontend route that accepts `uid` and `token` query parameters.
+- `DJANGO_CLOUDINARY_ENABLED=True` and the backend-only `CLOUDINARY_CLOUD_NAME`,
+  `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in production.
+
+Profile photos use `backend/media/` with Django's filesystem storage while
+`DJANGO_DEBUG=True`. Production enables `cloudinary_storage` through Django's
+`STORAGES['default']` configuration and stores images under
+`foody/profile_photos/`. The API serializes the field's storage URL, so the
+frontend receives Cloudinary CDN URLs and keeps its initials fallback when the
+field is empty or the image cannot be loaded. Replacements and removals delete
+the previous object after the database transaction commits.
+
+If the database already contains local `profile-images/` records, run this once
+from a machine that still has the old `backend/media/` files and has production
+Cloudinary credentials loaded. The optional flag removes each local source only
+after its database update succeeds:
+
+```powershell
+python manage.py migrate_profile_images --delete-local
+```
 
 `DJANGO_API_DOCS_ENABLED` controls the interactive API documentation. It should be `True` for local development. It defaults to `False` when `DJANGO_DEBUG=False`; production documentation should only be enabled behind an appropriate deployment access control.
 
@@ -51,7 +70,7 @@ Hosted providers commonly require `DB_SSLMODE=require` or `verify-full`. Neon ca
 DATABASE_URL=postgresql://<user>:<password>@<neon-host>/<database>?sslmode=require
 ```
 
-Use the pooled URL for normal web traffic and the direct URL for migration/admin workflows when your deployment guidance requires it. Set `DB_SSLROOTCERT` (or include `sslrootcert` in `DATABASE_URL`) when certificate verification requires a provider CA certificate. Invalid, missing, or placeholder database settings fail during Django startup. Credentials remain backend-only and must never be placed in the frontend environment.
+Use the pooled URL for normal web traffic and the direct URL for migration/admin workflows when your deployment guidance requires it. For Vercel/serverless production, set `DB_CONN_MAX_AGE_SECONDS=0`, leave `DB_CONN_HEALTH_CHECKS=True`, and keep `DB_DISABLE_SERVER_SIDE_CURSORS=True`; Neon then owns pooling while each short-lived function avoids retaining idle sockets. Set `DB_SSLROOTCERT` (or include `sslrootcert` in `DATABASE_URL`) when certificate verification requires a provider CA certificate. Invalid, missing, or placeholder database settings fail during Django startup. Credentials remain backend-only and must never be placed in the frontend environment.
 
 Verify connectivity without changing the database:
 
@@ -122,7 +141,7 @@ Documentation is versioned with the API:
 | `/api/v1/groups/{group_id}/rotation/` | Retrieve authorized persisted rotation state |
 | `/api/v1/groups/{group_id}/sessions/` | Confirm a payment with POST or retrieve paginated history with GET |
 
-The current OpenAPI document describes the health, readiness, account, user-search, friendship, group, dashboard, rotation, payment confirmation, and transaction history response envelopes. Payment architecture, confirmation, idempotency, historical access, pagination, and Postman workflows are documented in [`TRANSACTIONS.md`](TRANSACTIONS.md). Friendship workflow details, status transitions, error cases, and group participant eligibility are documented in [`FRIENDSHIPS.md`](FRIENDSHIPS.md). Login and refresh return safe user data while access and refresh JWTs are set in HTTP-only cookies. Logout revokes the refresh token and clears both cookies; an already-issued short-lived access token can remain valid until its expiry, so clients should stop using the session immediately after logout and rely on verification for restoration.
+The current OpenAPI document describes the health, readiness, account, user-search, friendship, group, dashboard, rotation, payment confirmation, and transaction history response envelopes. Payment architecture, confirmation, idempotency, historical access, pagination, and Postman workflows are documented in [`TRANSACTIONS.md`](TRANSACTIONS.md). Friendship workflow details, status transitions, error cases, and group participant eligibility are documented in [`FRIENDSHIPS.md`](FRIENDSHIPS.md). Login and refresh return safe user data while access and refresh JWTs are set in HTTP-only cookies. Access tokens last 15 minutes; rotated refresh tokens last at most seven days from the original login because every refresh carries an absolute session deadline. Logout revokes the refresh token and clears both cookies; an already-issued short-lived access token can remain valid until its expiry, so clients should stop using the session immediately after logout and rely on verification for restoration.
 
 Group identity, membership history, authorized group listing, archived historical-state rules, and optional display names are documented in [`GROUPS.md`](GROUPS.md).
 
@@ -162,6 +181,13 @@ The generated `schema.yml` is a temporary artifact and should not be committed u
 
 ## Security and deployment notes
 
-For production, use `DJANGO_DEBUG=False`, HTTPS CORS/CSRF origins, secure cookies, a positive HSTS duration, and a properly protected secret. If TLS is terminated by a trusted reverse proxy, configure `DJANGO_USE_X_FORWARDED_PROTO=True` only when that proxy overwrites and protects the header.
+For production, use `DJANGO_DEBUG=False`, HTTPS CORS/CSRF origins, secure cookies, a positive HSTS duration, and a properly protected secret. If the Vercel frontend and Django API use different sites, set `DJANGO_AUTH_COOKIE_SAMESITE=None`, `DJANGO_REFRESH_COOKIE_SAMESITE=None`, and `DJANGO_CSRF_COOKIE_SAMESITE=None` together with their secure flags; otherwise same-site deployments can use `Lax`. Configure exact frontend and API origins, never `*`. If TLS is terminated by a trusted reverse proxy, configure `DJANGO_USE_X_FORWARDED_PROTO=True` only when that proxy overwrites and protects the header.
+
+Vercel's serverless filesystem is ephemeral, so deploy the React/Vite frontend to
+Vercel and keep the Django API on a Django-compatible HTTPS service (or a
+separately configured Vercel Python function). Set `VITE_API_BASE_URL` to the
+deployed API's `/api/v1/` base URL, add the Vercel origin to both backend origin
+allowlists, and set the Cloudinary credentials only in the backend deployment's
+secret environment. Do not place Cloudinary or JWT values in `VITE_*` variables.
 
 Interactive documentation is intentionally fail-closed in production by default. If it is enabled, protect it at the reverse proxy or deployment layer.

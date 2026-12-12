@@ -96,6 +96,38 @@ describe('API client and error handling', () => {
     expect(axiosClient).toHaveBeenCalledTimes(1)
   })
 
+  it('refreshes an expired verify request so a browser restart can restore the session', async () => {
+    axiosPost.mockResolvedValue({ data: { data: { refreshed: true } } })
+    axiosClient.mockResolvedValue({ data: { data: { user: true } } })
+
+    await expect(responseHandlers[0].rejected({
+      response: { status: 401 },
+      config: { method: 'GET', url: 'accounts/verify/' },
+    })).resolves.toEqual({ data: { data: { user: true } } })
+
+    expect(axiosPost).toHaveBeenCalledWith('accounts/refresh/', null, { skipAuthRefresh: true })
+    expect(axiosClient).toHaveBeenCalledWith(expect.objectContaining({ _authRetry: true }))
+  })
+
+  it('shares one refresh request across concurrent expired requests', async () => {
+    let resolveRefresh
+    axiosPost.mockReturnValue(new Promise((resolve) => { resolveRefresh = resolve }))
+    axiosClient.mockResolvedValue({ data: { data: { ok: true } } })
+
+    const first = responseHandlers[0].rejected({
+      response: { status: 401 },
+      config: { method: 'GET', url: 'dashboard/' },
+    })
+    const second = responseHandlers[0].rejected({
+      response: { status: 401 },
+      config: { method: 'GET', url: 'friends/' },
+    })
+    resolveRefresh({ data: { data: { refreshed: true } } })
+
+    await expect(Promise.all([first, second])).resolves.toHaveLength(2)
+    expect(axiosPost).toHaveBeenCalledTimes(1)
+  })
+
   it('notifies the application when refresh remains unauthorized', async () => {
     const onExpired = vi.fn()
     const removeHandler = api.setSessionExpiredHandler(onExpired)

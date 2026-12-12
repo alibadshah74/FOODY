@@ -1,7 +1,8 @@
 from decimal import Decimal
 
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 
+from apps.friendships.models import Friendship
 from apps.groups.models import GroupMembership
 from apps.groups.services import (
     build_group_action_availability,
@@ -117,9 +118,9 @@ def _dashboard_group_summary(group, user, request=None):
 def build_dashboard_projection(user, request=None):
     """Build the complete personalized dashboard read projection.
 
-    The complete authorized group scope is used for statistics. A separate
-    sliced queryset supplies at most ten group summaries at the database
-    level, while the payment queryset independently limits recent history.
+    The complete authorized group scope is used for statistics and reused for
+    the first ten dashboard summaries. The payment queryset independently
+    limits recent history.
     """
 
     scope_groups = list(get_dashboard_group_queryset(user))
@@ -128,9 +129,10 @@ def build_dashboard_projection(user, request=None):
         for group in scope_groups
     ]
 
-    summary_groups = list(
-        get_dashboard_group_queryset(user)[:DASHBOARD_GROUP_LIMIT]
-    )
+    # The full authorized scope is already materialized for statistics. Reuse
+    # that ordered result instead of executing the expensive group projection
+    # query a second time for the dashboard cards.
+    summary_groups = scope_groups[:DASHBOARD_GROUP_LIMIT]
     summary_data = [
         _dashboard_group_summary(group, user, request)
         for group in summary_groups
@@ -140,13 +142,21 @@ def build_dashboard_projection(user, request=None):
         _transaction_data(payment)
         for payment in get_dashboard_payment_queryset(user)
     ]
+    friends_count = Friendship.objects.filter(
+        status=Friendship.Status.ACCEPTED,
+    ).filter(
+        Q(sender_id=user.pk) | Q(receiver_id=user.pk),
+    ).count()
 
     return {
         'user': {
             'id': user.pk,
             'display_name': user.name,
         },
-        'stats': _build_statistics(scope_groups, scope_summaries, user),
+        'stats': {
+            **_build_statistics(scope_groups, scope_summaries, user),
+            'friends_count': friends_count,
+        },
         'groups': summary_data,
         'recent_transactions': recent_transactions,
         'links': {

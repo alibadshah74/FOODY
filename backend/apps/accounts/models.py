@@ -49,7 +49,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     email = models.EmailField(max_length=254, unique=True)
     name = models.CharField(max_length=150)
     profile_image = models.ImageField(
-        upload_to='profile-images/%Y/%m/',
+        upload_to='foody/profile_photos/',
         blank=True,
         null=True,
     )

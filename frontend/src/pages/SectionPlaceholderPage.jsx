@@ -4,7 +4,9 @@ import { useDispatch, useSelector } from 'react-redux'
 import { Link, useParams } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
 import { ActiveGroupCard } from '../components/dashboard/ActiveGroupCard'
+import { GroupsSkeleton } from '../components/skeletons/PageSkeletons'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { isFresh } from '../services/cache'
 import { getApiError, groupsApi } from '../services/api'
 import { mapGroupSummary } from '../services/domainMappers'
 import { appendGroupsPage, groupsFailed, groupsLoading, setGroupsPage } from '../store/groupSlice'
@@ -97,9 +99,9 @@ export function GroupsPage() {
   }, [dispatch])
 
   useEffect(() => {
-    if (groupsState.status === 'idle') loadGroups()
+    if (!isFresh(groupsState.lastLoadedAt)) loadGroups()
     return () => { requestId.current += 1 }
-  }, [groupsState.status, loadGroups])
+  }, [groupsState.lastLoadedAt, loadGroups])
 
   function loadNextPage() {
     const currentRequest = ++requestId.current
@@ -117,15 +119,15 @@ export function GroupsPage() {
       heading="Your Groups"
       description="Every circle has its own group and saved payment turn order."
     >
-      {groupsState.status === 'loading' && <p className="rounded-[18px] bg-cream p-6 text-[13px] text-muted" role="status">Loading groups...</p>}
-      {groupsState.status === 'error' && <div className="rounded-[18px] bg-cream p-6 text-[13px] text-muted" role="alert"><p>{groupsState.error}</p><button type="button" className="button-primary mt-4" onClick={loadGroups}>Try again</button></div>}
-      {groupsState.status === 'ready' && <div className="space-y-4">
+      {(groupsState.status === 'loading' || groupsState.status === 'idle') && groupsState.groups.length === 0 && <GroupsSkeleton />}
+      {groupsState.status === 'error' && groupsState.groups.length === 0 && <div className="rounded-[18px] bg-cream p-6 text-[13px] text-muted" role="alert"><p>{groupsState.error}</p><button type="button" className="button-primary mt-4" onClick={loadGroups}>Try again</button></div>}
+      {groupsState.groups.length > 0 || groupsState.status === 'ready' || groupsState.status === 'refreshing' || groupsState.status === 'stale' ? <div className="space-y-4">
         {groupsState.groups.map((group) => (
           <ActiveGroupCard key={group.id} group={group} />
         ))}
         {groupsState.groups.length === 0 && <p className="rounded-[18px] bg-cream p-6 text-[13px] text-muted">No groups yet. Create one with accepted friends.</p>}
         {groupsState.next && <button type="button" className="button-secondary mt-4" onClick={loadNextPage}>Load more groups</button>}
-      </div>}
+      </div> : null}
       <div className="mt-6">
         <Link to="/groups/create" className="button-primary">
           Create Group

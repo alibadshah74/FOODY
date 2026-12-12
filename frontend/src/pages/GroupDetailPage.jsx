@@ -3,23 +3,11 @@ import { ArrowRight } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { Avatar } from '../components/Avatar'
+import { GroupDetailsSkeleton } from '../components/skeletons/PageSkeletons'
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import { getApiError, groupsApi } from '../services/api'
 import { formatApiDate, formatCurrency } from '../services/domainMappers'
 import { groupDetailsFailed, groupDetailsLoading, setGroupDetails } from '../store/groupSlice'
-
-function GroupDetailsSkeleton() {
-  return (
-    <div className="group-dashboard-page group-details-skeleton" role="status" aria-busy="true" aria-label="Loading group details">
-      <div className="group-skeleton-heading"><span className="group-skeleton-line group-skeleton-title" /><span className="group-skeleton-line group-skeleton-meta" /></div>
-      <div className="group-skeleton-banner"><span className="group-skeleton-circle" /><span className="group-skeleton-line group-skeleton-banner-line" /><span className="group-skeleton-button" /></div>
-      <div className="group-dashboard-content-grid">
-        <div className="group-dashboard-main-column"><section className="group-dashboard-card"><span className="group-skeleton-line group-skeleton-card-title" /><span className="group-skeleton-block" /></section><section className="group-dashboard-card"><span className="group-skeleton-line group-skeleton-card-title" /><span className="group-skeleton-block group-skeleton-short" /></section></div>
-        <div className="group-dashboard-side-column"><section className="group-dashboard-card"><span className="group-skeleton-line group-skeleton-card-title" /><span className="group-skeleton-block group-skeleton-members" /></section><aside className="group-dashboard-info-card"><span className="group-skeleton-line group-skeleton-card-title" /><span className="group-skeleton-block group-skeleton-info" /></aside></div>
-      </div>
-    </div>
-  )
-}
 
 function RotationDiagram({ members, currentPayerId, nextPayerId }) {
   if (members.length === 0) return <p className="group-empty-payments">No initialized rotation is available.</p>

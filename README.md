@@ -53,6 +53,23 @@ To create a production build:
 npm run build
 ```
 
+### Vercel deployment
+
+The frontend is Vercel-compatible and can be deployed with `frontend/` as the
+Vercel project root. Set `VITE_API_BASE_URL` to the HTTPS Django API base URL
+including `/api/v1/`, then run the frontend build command `npm run build` with
+the output directory `dist`. The Django API must run on a Django-compatible
+HTTPS service (or an explicitly configured Vercel Python function); Vercel's
+local filesystem is not durable for Django media.
+
+For the production API, set `DJANGO_DEBUG=False`, exact HTTPS CORS and CSRF
+origins, secure cookies, and the three backend-only Cloudinary variables. When
+the Vercel frontend and API are on different sites, use `SameSite=None` for
+the auth, refresh, and CSRF cookies. Profile photos are stored in Cloudinary
+under `foody/profile_photos/`, and the API returns their CDN URLs. Never expose
+Cloudinary credentials or authentication cookies/tokens through frontend
+environment variables.
+
 ## Backend setup
 
 Requirements: Python 3.12+, PostgreSQL, and network access to the configured PostgreSQL server.
@@ -115,7 +132,7 @@ Do not reset or delete an existing database. Future model relationships should r
 
 Frontend: React, React DOM, Vite, Tailwind CSS, React Router DOM, Redux Toolkit, React Redux, Axios, and Lucide React.
 
-Backend: Django, Django REST Framework, SimpleJWT, drf-spectacular, PostgreSQL driver (`psycopg[binary]`), Django CORS Headers, Pillow, and python-dotenv.
+Backend: Django, Django REST Framework, SimpleJWT, drf-spectacular, PostgreSQL driver (`psycopg[binary]`), Django CORS Headers, Pillow, python-dotenv, Cloudinary, and django-cloudinary-storage.
 
 ## Development conventions
 

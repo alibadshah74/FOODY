@@ -1,11 +1,11 @@
 import { configureStore, createListenerMiddleware } from '@reduxjs/toolkit'
 import authReducer, { sessionEnded, userProfileUpdated } from './authSlice'
-import dashboardReducer, { clearDashboard } from './dashboardSlice'
-import groupsReducer, { clearGroups } from './groupSlice'
+import dashboardReducer, { clearDashboard, dashboardInvalidated } from './dashboardSlice'
+import groupsReducer, { clearGroups, groupsInvalidated } from './groupSlice'
 import groupSelectionReducer, { clearGroupSelection } from './groupSelectionSlice'
-import friendsReducer, { clearFriends } from './friendsSlice'
+import friendsReducer, { clearFriends, friendsInvalidated } from './friendsSlice'
 import settingsReducer, { clearSettings, clearStoredPreferences } from './settingsSlice'
-import transactionsReducer, { clearTransactions } from './transactionsSlice'
+import transactionsReducer, { clearTransactions, transactionsInvalidated } from './transactionsSlice'
 
 const privateDataResetMiddleware = createListenerMiddleware()
 privateDataResetMiddleware.startListening({
@@ -31,10 +31,10 @@ privateDataResetMiddleware.startListening({
       previousUser.name === currentUser.name
       && previousUser.profile_image === currentUser.profile_image
     ) return
-    listenerApi.dispatch(clearGroups())
-    listenerApi.dispatch(clearDashboard())
-    listenerApi.dispatch(clearFriends())
-    listenerApi.dispatch(clearTransactions())
+    listenerApi.dispatch(groupsInvalidated())
+    listenerApi.dispatch(dashboardInvalidated())
+    listenerApi.dispatch(friendsInvalidated())
+    listenerApi.dispatch(transactionsInvalidated())
   },
 })
 

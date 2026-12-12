@@ -9,7 +9,6 @@ const SESSION_ENDPOINTS = new Set([
   'accounts/register/',
   'accounts/password/forgot/',
   'accounts/password/reset/',
-  'accounts/verify/',
 ])
 
 function normalizeBaseUrl(value) {
@@ -37,6 +36,8 @@ let csrfToken = null
 let csrfBootstrapPromise = null
 let refreshPromise = null
 let sessionExpiredHandler = null
+let sessionExpiredNotified = false
+const inFlightGetRequests = new Map()
 
 function getCookie(name) {
   if (typeof document === 'undefined') return null
@@ -60,6 +61,27 @@ function getResponseCsrfToken(response) {
 
 export function clearCsrfToken() {
   csrfToken = null
+}
+
+function serializeParams(params = {}) {
+  return Object.keys(params)
+    .sort()
+    .map((key) => `${key}=${String(params[key])}`)
+    .join('&')
+}
+
+function dedupedGet(key, request) {
+  const existing = inFlightGetRequests.get(key)
+  if (existing) return existing
+  const promise = request().finally(() => {
+    if (inFlightGetRequests.get(key) === promise) inFlightGetRequests.delete(key)
+  })
+  inFlightGetRequests.set(key, promise)
+  return promise
+}
+
+function getJson(url, config = {}, key = `${url}?${serializeParams(config.params)}`) {
+  return dedupedGet(key, () => apiClient.get(url, config)).then(unwrapApiResponse)
 }
 
 export async function bootstrapCsrf() {
@@ -86,6 +108,8 @@ export function setSessionExpiredHandler(handler) {
 }
 
 function notifySessionExpired() {
+  if (sessionExpiredNotified) return
+  sessionExpiredNotified = true
   clearCsrfToken()
   sessionExpiredHandler?.()
 }
@@ -94,6 +118,10 @@ async function refreshSession() {
   if (!refreshPromise) {
     refreshPromise = apiClient
       .post(REFRESH_ENDPOINT, null, { skipAuthRefresh: true })
+      .then((response) => {
+        sessionExpiredNotified = false
+        return response
+      })
       .finally(() => {
         refreshPromise = null
       })
@@ -114,7 +142,13 @@ apiClient.interceptors.request.use(async (config) => {
 })
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const url = response.config?.url?.replace(/^\//, '')
+    if (url === 'accounts/login/' || url === REFRESH_ENDPOINT) {
+      sessionExpiredNotified = false
+    }
+    return response
+  },
   async (error) => {
     const originalRequest = error.config
     const status = error.response?.status
@@ -180,8 +214,8 @@ export const authApi = {
   register: (payload) => apiClient.post('accounts/register/', payload).then(unwrapApiResponse),
   login: (payload) => apiClient.post('accounts/login/', payload).then(unwrapApiResponse),
   logout: () => apiClient.post('accounts/logout/', null, { skipAuthRefresh: true }).then(unwrapApiResponse),
-  verify: () => apiClient.get('accounts/verify/').then(unwrapApiResponse),
-  profile: () => apiClient.get('accounts/profile/').then(unwrapApiResponse),
+  verify: () => getJson('accounts/verify/', {}, 'accounts/verify/'),
+  profile: () => getJson('accounts/profile/', {}, 'accounts/profile/'),
   updateProfile: (payload, config = {}) => apiClient.patch(
     'accounts/profile/',
     payload,
@@ -195,15 +229,15 @@ export const authApi = {
 }
 
 export const friendsApi = {
-  searchUsers: (query, config = {}) => apiClient.get('users/search/', {
+  searchUsers: (query, config = {}) => getJson('users/search/', {
     ...config,
     params: { q: query, page_size: 50, ...config.params },
-  }).then(unwrapApiResponse),
-  listFriends: (params = {}) => apiClient.get('friends/', { params }).then(unwrapApiResponse),
-  listRequests: (direction, params = {}) => apiClient.get('friend-requests/', {
+  }, `users/search/?${query}&${serializeParams(config.params)}`),
+  listFriends: (params = {}) => getJson('friends/', { params }),
+  listRequests: (direction, params = {}) => getJson('friend-requests/', {
     params: { direction, ...params },
-  }).then(unwrapApiResponse),
-  page: (url) => apiClient.get(url).then(unwrapApiResponse),
+  }),
+  page: (url) => getJson(url, {}, url),
   sendRequest: (receiverId) => apiClient.post('friend-requests/', { receiver_id: receiverId }).then(unwrapApiResponse),
   acceptRequest: (requestId) => apiClient.post(`friend-requests/${requestId}/accept/`).then(unwrapApiResponse),
   rejectRequest: (requestId) => apiClient.post(`friend-requests/${requestId}/reject/`).then(unwrapApiResponse),
@@ -211,11 +245,11 @@ export const friendsApi = {
 }
 
 export const dashboardApi = {
-  get: () => apiClient.get('dashboard/').then(unwrapApiResponse),
+  get: () => getJson('dashboard/', {}, 'dashboard/'),
 }
 
 export const groupsApi = {
-  list: (params = {}) => apiClient.get('groups/', { params }).then(unwrapApiResponse),
+  list: (params = {}) => getJson('groups/', { params }),
   resolve: (participantIds, firstPayerId = undefined, config = {}) => {
     const { groupName, ...requestConfig } = config ?? {}
     return apiClient.post('groups/resolve/', {
@@ -224,9 +258,11 @@ export const groupsApi = {
       ...(groupName?.trim() ? { name: groupName.trim() } : {}),
     }, requestConfig).then(unwrapApiResponse)
   },
-  details: (groupId, config = {}) => apiClient.get(`groups/${groupId}/`, config).then(unwrapApiResponse),
-  rotation: (groupId) => apiClient.get(`groups/${groupId}/rotation/`).then(unwrapApiResponse),
-  history: (groupId, params = {}) => apiClient.get(`groups/${groupId}/sessions/`, { params }).then(unwrapApiResponse),
-  page: (url) => apiClient.get(url).then(unwrapApiResponse),
+  details: (groupId, config = {}) => config.signal
+    ? apiClient.get(`groups/${groupId}/`, config).then(unwrapApiResponse)
+    : getJson(`groups/${groupId}/`, config, `groups/${groupId}/`),
+  rotation: (groupId) => getJson(`groups/${groupId}/rotation/`, {}, `groups/${groupId}/rotation/`),
+  history: (groupId, params = {}) => getJson(`groups/${groupId}/sessions/`, { params }),
+  page: (url) => getJson(url, {}, url),
   confirmPayment: (groupId, payload) => apiClient.post(`groups/${groupId}/sessions/`, payload).then(unwrapApiResponse),
 }

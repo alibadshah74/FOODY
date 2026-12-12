@@ -3,7 +3,9 @@ import { ChevronDown } from 'lucide-react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
+import { PaymentHistorySkeleton } from '../components/skeletons/PageSkeletons'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { isFresh } from '../services/cache'
 import { getApiError, groupsApi } from '../services/api'
 import { mapGroupSummary, mapTransaction } from '../services/domainMappers'
 import { groupsFailed, groupsLoading, setGroupsPage } from '../store/groupSlice'
@@ -61,7 +63,7 @@ export function TransactionHistoryPage() {
   }, [dispatch, groupId])
 
   useEffect(() => {
-    if (groupsState.status === 'idle') {
+    if (!isFresh(groupsState.lastLoadedAt)) {
       const currentRequest = ++requestId.current
       dispatch(groupsLoading())
       groupsApi.list({ page_size: 50 }).then((page) => {
@@ -71,13 +73,13 @@ export function TransactionHistoryPage() {
       })
       return () => { requestId.current += 1 }
     }
-    if (groupsState.status !== 'ready') return undefined
+    if (!groupId) return undefined
     setMemberFilter('all')
     setDateFilter('all')
     setStatusFilter('all')
-    loadHistory()
+    if (!isFresh(pageState?.lastLoadedAt)) loadHistory()
     return () => { requestId.current += 1 }
-  }, [dispatch, groupId, groupsState.status, loadHistory])
+  }, [dispatch, groupId, groupsState.lastLoadedAt, loadHistory, pageState?.lastLoadedAt])
 
   const transactions = useMemo(() => (pageState?.results ?? []).map(mapTransaction), [pageState])
   const members = useMemo(() => {
@@ -103,10 +105,10 @@ export function TransactionHistoryPage() {
   }
 
   const pageTitle = group?.name ? `Payments / ${group.name}` : 'Payments'
-  if (groupsState.status === 'loading' || groupsState.status === 'idle') return <DashboardLayout pageTitle="Payments" activeNav="Payments"><div className="transaction-history-state" role="status" aria-busy="true">Loading groups...</div></DashboardLayout>
+  if ((groupsState.status === 'loading' || groupsState.status === 'idle') && groupsState.groups.length === 0) return <DashboardLayout pageTitle="Payments" activeNav="Payments"><PaymentHistorySkeleton /></DashboardLayout>
   if (groupsState.status === 'error') return <DashboardLayout pageTitle="Payments" activeNav="Payments"><TransactionState title="Groups unavailable" description={groupsState.error} role="alert" /></DashboardLayout>
   if (!group) return <DashboardLayout pageTitle="Payments" activeNav="Payments"><TransactionState title="Transaction history not found" description="Choose a group to view its server-backed payment history." role="alert" /></DashboardLayout>
-  if (pageState?.status === 'loading' || !pageState) return <DashboardLayout pageTitle={pageTitle} activeNav="Payments"><div className="transaction-history-state" role="status" aria-busy="true">Loading transaction history...</div></DashboardLayout>
+  if ((pageState?.status === 'loading' && !(pageState.results?.length)) || !pageState) return <DashboardLayout pageTitle={pageTitle} activeNav="Payments"><PaymentHistorySkeleton /></DashboardLayout>
   if (pageState.status === 'error') return <DashboardLayout pageTitle={pageTitle} activeNav="Payments"><TransactionState title="Transaction history unavailable" description={pageState.error} groupId={groupId} role="alert" onRetry={loadHistory} /></DashboardLayout>
 
   return <DashboardLayout pageTitle={pageTitle} activeNav="Payments"><div className="transaction-history-page"><section className="transaction-history-heading" aria-labelledby="transaction-history-title"><h1 id="transaction-history-title">Transaction history</h1><p>Payment records for {group.name}. The server controls visibility and ordering.</p></section><section className="transaction-filters-card" aria-labelledby="transaction-filters-title"><div className="transaction-filters-heading"><h2 id="transaction-filters-title">Filters</h2><button type="button" onClick={resetFilters}>Reset filters</button></div><div className="transaction-filters-grid"><FilterSelect id="transaction-member" label="Member" value={memberFilter} onChange={(event) => setMemberFilter(event.target.value)}><option value="all">All members</option>{members.map((member) => <option value={member.id} key={member.id}>{member.name}{member.id === String(authUser?.id) ? ' (you)' : ''}</option>)}</FilterSelect><FilterSelect id="transaction-date" label="Date" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)}><option value="all">All dates</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="older">Older than 30 days</option></FilterSelect><FilterSelect id="transaction-status" label="Status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="confirmed">Confirmed</option><option value="cancelled">Cancelled</option><option value="failed">Failed</option></FilterSelect></div></section><section className="transaction-history-results" aria-labelledby="recent-transactions-title"><div className="transaction-results-heading"><h2 id="recent-transactions-title">Recent transactions</h2><span>Newest first</span></div>{transactions.length === 0 ? <div className="transaction-empty-state">No transactions recorded yet.</div> : visibleTransactions.length === 0 ? <div className="transaction-empty-state">No transactions match these filters.</div> : <TransactionRows transactions={visibleTransactions} currentUserId={authUser?.id} />}{pageState.next && <button type="button" className="button-secondary" onClick={loadNextPage}>Load more</button>}</section><p className="transaction-history-footer">Only confirmed payments advance the rotation.</p></div></DashboardLayout>

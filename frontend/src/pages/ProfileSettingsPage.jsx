@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { Avatar } from '../components/Avatar'
+import { ProfileSkeleton } from '../components/skeletons/PageSkeletons'
 import { DashboardLayout } from '../layouts/DashboardLayout'
+import { isFresh } from '../services/cache'
 import { authApi, getApiError, clearCsrfToken } from '../services/api'
 import { sessionEnded, userProfileUpdated } from '../store/authSlice'
 import { persistPreferences, setPreference } from '../store/settingsSlice'
@@ -344,11 +346,13 @@ export function ProfileSettingsPage() {
   const navigate = useNavigate()
   const isAuthenticated = useSelector((state) => state.auth.isAuthenticated)
   const user = useSelector((state) => state.auth.user)
+  const profileLoadedAt = useSelector((state) => state.auth.profileLoadedAt)
   const preferences = useSelector((state) => state.settings.preferences)
-  const [loadState, setLoadState] = useState('loading')
+  const [loadState, setLoadState] = useState(() => (user ? 'ready' : 'loading'))
   const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
+    if (!user || isFresh(profileLoadedAt)) return undefined
     let isActive = true
     authApi.profile()
       .then((profile) => {
@@ -361,12 +365,12 @@ export function ProfileSettingsPage() {
         if (!isActive) return
         const apiError = getApiError(error, 'Profile could not be loaded.')
         setLoadError(apiError.message)
-        setLoadState('error')
+        if (!user) setLoadState('error')
       })
     return () => {
       isActive = false
     }
-  }, [dispatch])
+  }, [dispatch, profileLoadedAt, user])
 
   useEffect(() => {
     persistPreferences(preferences)
@@ -404,9 +408,7 @@ export function ProfileSettingsPage() {
   if (loadState === 'loading') {
     return (
       <DashboardLayout pageTitle="Account / Profile & settings">
-        <div className="profile-settings-state" role="status" aria-live="polite" aria-busy="true">
-          Loading profile settings…
-        </div>
+        <ProfileSkeleton />
       </DashboardLayout>
     )
   }

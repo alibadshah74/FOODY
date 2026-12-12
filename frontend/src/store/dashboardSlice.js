@@ -15,8 +15,12 @@ const dashboardSlice = createSlice({
       return initialState
     },
     dashboardLoading(state) {
-      state.status = 'loading'
+      state.status = state.data ? 'refreshing' : 'loading'
       state.error = null
+    },
+    dashboardInvalidated(state) {
+      state.status = state.data ? 'stale' : 'idle'
+      state.lastLoadedAt = 0
     },
     setDashboard(state, action) {
       state.data = action.payload
@@ -25,11 +29,17 @@ const dashboardSlice = createSlice({
       state.lastLoadedAt = Date.now()
     },
     dashboardFailed(state, action) {
-      state.status = 'error'
+      state.status = state.data ? 'ready' : 'error'
       state.error = action.payload ?? 'Dashboard could not be loaded.'
     },
   },
 })
 
-export const { clearDashboard, dashboardFailed, dashboardLoading, setDashboard } = dashboardSlice.actions
+export const {
+  clearDashboard,
+  dashboardFailed,
+  dashboardInvalidated,
+  dashboardLoading,
+  setDashboard,
+} = dashboardSlice.actions
 export default dashboardSlice.reducer

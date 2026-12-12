@@ -6,6 +6,10 @@ from rest_framework import exceptions
 from rest_framework.authentication import CSRFCheck
 from rest_framework.permissions import SAFE_METHODS
 from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.utils import aware_utcnow, datetime_to_epoch
+
+
+SESSION_EXPIRY_CLAIM = 'session_expires_at'
 
 
 class CookieJWTAuthentication(JWTAuthentication):
@@ -20,6 +24,14 @@ class CookieJWTAuthentication(JWTAuthentication):
         user = self.get_user(validated_token)
         if validated_token.get('session_version') != str(user.auth_session_version):
             raise exceptions.AuthenticationFailed('Authentication session is no longer valid.')
+        session_expires_at = validated_token.get(SESSION_EXPIRY_CLAIM)
+        if session_expires_at is not None:
+            try:
+                session_expired = datetime_to_epoch(aware_utcnow()) >= int(session_expires_at)
+            except (TypeError, ValueError):
+                session_expired = True
+            if session_expired:
+                raise exceptions.AuthenticationFailed('Authentication session has expired.')
         if request.method not in SAFE_METHODS:
             self.enforce_csrf(request)
         return user, validated_token

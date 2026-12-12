@@ -138,6 +138,8 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'cloudinary_storage',
+    'cloudinary',
     'corsheaders',
     'rest_framework',
     'rest_framework_simplejwt.token_blacklist',
@@ -350,6 +352,24 @@ DB_SSLROOTCERT = os.getenv('DB_SSLROOTCERT', '').strip()
 if DB_SSLROOTCERT:
     DATABASES['default']['OPTIONS']['sslrootcert'] = DB_SSLROOTCERT
 
+# Vercel functions are short-lived, so do not keep idle PostgreSQL sockets
+# open by default in production. Neon pooled URLs handle connection reuse at
+# the provider boundary; disabling server-side cursors also keeps transaction
+# pooling compatible with Django's PostgreSQL backend.
+DATABASES['default']['CONN_MAX_AGE'] = _env_int(
+    'DB_CONN_MAX_AGE_SECONDS',
+    default=60 if DEBUG else 0,
+    minimum=0,
+)
+DATABASES['default']['CONN_HEALTH_CHECKS'] = _env_bool(
+    'DB_CONN_HEALTH_CHECKS',
+    default=True,
+)
+DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = _env_bool(
+    'DB_DISABLE_SERVER_SIDE_CURSORS',
+    default=True,
+)
+
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
     {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
@@ -367,6 +387,7 @@ JWT_REFRESH_TOKEN_LIFETIME_DAYS = _env_int(
     default=7,
     minimum=1,
 )
+JWT_SESSION_MAX_DURATION = timedelta(days=7)
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=JWT_ACCESS_TOKEN_LIFETIME_MINUTES),
@@ -392,6 +413,47 @@ STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+# Profile media must be durable in production because Vercel instances have an
+# ephemeral filesystem. Local DEBUG development keeps the existing filesystem
+# workflow so uploads remain easy to inspect without Cloudinary credentials.
+CLOUDINARY_ENABLED = _env_bool('DJANGO_CLOUDINARY_ENABLED', default=not DEBUG)
+if not DEBUG and not CLOUDINARY_ENABLED:
+    raise ImproperlyConfigured(
+        'DJANGO_CLOUDINARY_ENABLED must be true when DJANGO_DEBUG=False.'
+    )
+
+if CLOUDINARY_ENABLED:
+    CLOUDINARY_CLOUD_NAME = _required_env('CLOUDINARY_CLOUD_NAME')
+    CLOUDINARY_API_KEY = _required_env('CLOUDINARY_API_KEY')
+    CLOUDINARY_API_SECRET = _required_env('CLOUDINARY_API_SECRET')
+    CLOUDINARY_STORAGE = {
+        'CLOUD_NAME': CLOUDINARY_CLOUD_NAME,
+        'API_KEY': CLOUDINARY_API_KEY,
+        'API_SECRET': CLOUDINARY_API_SECRET,
+        'SECURE': True,
+        'MEDIA_TAG': 'foody-media',
+        # The model upload_to already includes the complete Cloudinary folder.
+        'PREFIX': '',
+    }
+    default_storage_backend = 'cloudinary_storage.storage.MediaCloudinaryStorage'
+else:
+    CLOUDINARY_STORAGE = {}
+    default_storage_backend = 'django.core.files.storage.FileSystemStorage'
+
+STORAGES = {
+    'default': {
+        'BACKEND': default_storage_backend,
+        **(
+            {'OPTIONS': {'location': MEDIA_ROOT, 'base_url': MEDIA_URL}}
+            if not CLOUDINARY_ENABLED
+            else {}
+        ),
+    },
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
+    },
+}
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
