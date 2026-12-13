@@ -207,11 +207,21 @@ class CommonApiTests(SimpleTestCase):
 
     @override_settings(DEBUG=False)
     def test_unhandled_production_error_is_generic(self):
-        response = custom_exception_handler(
-            RuntimeError('private implementation detail'),
-            {'request': self._request()},
-        )
+        try:
+            raise RuntimeError('api_secret=private-secret bearer private-token')
+        except RuntimeError as exception:
+            with patch('apps.common.exceptions.logger.error') as log:
+                response = custom_exception_handler(
+                    exception,
+                    {'request': self._request()},
+                )
 
         self.assertEqual(response.status_code, 500)
         self.assertEqual(response.data['error']['code'], 'server_error')
-        self.assertNotIn('private implementation detail', str(response.data))
+        self.assertNotIn('private-secret', str(response.data))
+        self.assertNotIn('private-token', str(response.data))
+        logged_traceback = ' '.join(str(value) for value in log.call_args.args)
+        self.assertIn('Traceback', logged_traceback)
+        self.assertIn('[REDACTED]', logged_traceback)
+        self.assertNotIn('private-secret', logged_traceback)
+        self.assertNotIn('private-token', logged_traceback)

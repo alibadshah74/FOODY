@@ -20,11 +20,52 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.utils import aware_utcnow, datetime_to_epoch
+from cloudinary_storage import app_settings as cloudinary_app_settings
+from cloudinary_storage.storage import MediaCloudinaryStorage
 
 from apps.friendships.models import Friendship
 
 from .authentication import CookieJWTAuthentication
 from .models import User
+
+
+class CloudinaryStorageContractTests(TestCase):
+    """Exercise the production storage adapter without making network calls."""
+
+    def test_signed_upload_and_delete_use_image_public_ids(self):
+        with patch.object(cloudinary_app_settings, 'PREFIX', ''):
+            storage = MediaCloudinaryStorage(tag='foody-media')
+
+            with patch('cloudinary_storage.storage.cloudinary.uploader.upload') as upload:
+                upload.return_value = {
+                    'public_id': 'foody/profile_photos/avatar-123',
+                }
+                saved_name = storage.save(
+                    'foody/profile_photos/avatar-123.webp',
+                    ContentFile(b'normalized-webp-bytes'),
+                )
+
+            self.assertEqual(saved_name, 'foody/profile_photos/avatar-123')
+            upload.assert_called_once()
+            upload_options = upload.call_args.kwargs
+            self.assertEqual(upload_options['resource_type'], 'image')
+            self.assertEqual(upload_options['folder'], 'foody/profile_photos')
+            self.assertEqual(upload_options['tags'], 'foody-media')
+            self.assertIn(
+                '/image/upload/',
+                storage.url(saved_name),
+            )
+            self.assertTrue(storage.url(saved_name).endswith('/foody/profile_photos/avatar-123'))
+
+            with patch('cloudinary_storage.storage.cloudinary.uploader.destroy') as destroy:
+                destroy.return_value = {'result': 'ok'}
+                self.assertTrue(storage.delete(saved_name))
+
+            destroy.assert_called_once_with(
+                saved_name,
+                invalidate=True,
+                resource_type='image',
+            )
 
 
 class UserManagerTests(TestCase):

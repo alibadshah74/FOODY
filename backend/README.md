@@ -25,7 +25,7 @@ Edit `.env` and replace every placeholder with local or deployment-specific valu
 
 Required settings include:
 
-- `DJANGO_SECRET_KEY`
+- `DJANGO_SECRET_KEY` (at least 32 UTF-8 bytes in production; 48+ random bytes recommended)
 - `DJANGO_DEBUG`
 - `DJANGO_ALLOWED_HOSTS`
 - Either `DATABASE_URL` or `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`
@@ -42,6 +42,37 @@ Profile photos use `backend/media/` with Django's filesystem storage while
 frontend receives Cloudinary CDN URLs and keeps its initials fallback when the
 field is empty or the image cannot be loaded. Replacements and removals delete
 the previous object after the database transaction commits.
+
+Uploads are signed server-side with the three `CLOUDINARY_*` values; an
+unsigned upload preset is not used. The Cloudinary API key must be allowed to
+use the Upload API and destroy assets in the target product environment.
+
+The exact Vercel environment variables for the backend are:
+
+```text
+DJANGO_DEBUG=False
+DJANGO_SECRET_KEY=<at least 32 random UTF-8 bytes>
+DJANGO_CLOUDINARY_ENABLED=True
+CLOUDINARY_CLOUD_NAME=<Cloudinary cloud name>
+CLOUDINARY_API_KEY=<Cloudinary API key with Upload API permission>
+CLOUDINARY_API_SECRET=<Cloudinary API secret>
+```
+
+Do not put these values in `VITE_*` variables. Generate a key with
+`python -c "import secrets; print(secrets.token_urlsafe(48))"`, add the values
+to the Vercel backend project's Production environment, and redeploy. Existing
+JWT cookies signed with the previous key will no longer validate after the
+deployment, so users will need to log in again; the seven-day refresh-session
+policy remains unchanged for newly issued sessions.
+
+`cloudinary.exceptions.NotAllowed` is the Cloudinary SDK's mapping for an HTTP
+403 returned by the Upload API. It is raised from
+`cloudinary.uploader.upload()` inside `MediaCloudinaryStorage._upload()` when
+valid credentials do not have permission for the requested operation. Confirm
+the Vercel values belong to the same Cloudinary product environment and that
+the API key is permitted to upload and destroy assets. The API logs a redacted
+traceback and safe method/path metadata for unexpected failures; it never logs
+request bodies, cookies, JWTs, or Cloudinary secret values.
 
 If the database already contains local `profile-images/` records, run this once
 from a machine that still has the old `backend/media/` files and has production
@@ -189,5 +220,13 @@ separately configured Vercel Python function). Set `VITE_API_BASE_URL` to the
 deployed API's `/api/v1/` base URL, add the Vercel origin to both backend origin
 allowlists, and set the Cloudinary credentials only in the backend deployment's
 secret environment. Do not place Cloudinary or JWT values in `VITE_*` variables.
+
+After deployment, verify the Cloudinary path with an authenticated profile
+update: bootstrap CSRF, log in, upload a profile image, upload a replacement,
+then remove it with `profile_image: null`. Check the Cloudinary Media Library
+for the `foody/profile_photos/` asset and confirm that the old asset is removed
+after replacement/removal. The repository regression suite mocks the
+Cloudinary Upload API for the same upload, URL, replacement, and destroy
+contract; it does not claim a live Vercel or Cloudinary verification.
 
 Interactive documentation is intentionally fail-closed in production by default. If it is enabled, protect it at the reverse proxy or deployment layer.

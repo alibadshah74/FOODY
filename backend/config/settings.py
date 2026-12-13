@@ -124,6 +124,17 @@ def _required_origins(name):
 
 SECRET_KEY = _required_env('DJANGO_SECRET_KEY')
 DEBUG = _env_bool('DJANGO_DEBUG')
+
+# SimpleJWT signs HS256 tokens with SECRET_KEY. PyJWT accepts shorter keys but
+# warns because they do not provide the recommended 256 bits of entropy. Keep
+# local development flexible for existing setups, while failing closed in a
+# deployment that would otherwise issue weakly signed session tokens.
+MINIMUM_PRODUCTION_SIGNING_KEY_BYTES = 32
+if not DEBUG and len(SECRET_KEY.encode('utf-8')) < MINIMUM_PRODUCTION_SIGNING_KEY_BYTES:
+    raise ImproperlyConfigured(
+        'DJANGO_SECRET_KEY must be at least 32 bytes when DJANGO_DEBUG=False.'
+    )
+
 ALLOWED_HOSTS = [host.strip() for host in _required_env('DJANGO_ALLOWED_HOSTS').split(',') if host.strip()]
 
 if not ALLOWED_HOSTS:
@@ -433,6 +444,8 @@ if CLOUDINARY_ENABLED:
         'API_SECRET': CLOUDINARY_API_SECRET,
         'SECURE': True,
         'MEDIA_TAG': 'foody-media',
+        # django-cloudinary-storage performs signed image Upload API requests
+        # using these credentials. No unsigned upload preset is required.
         # The model upload_to already includes the complete Cloudinary folder.
         'PREFIX': '',
     }

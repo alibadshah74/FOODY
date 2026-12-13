@@ -1,6 +1,8 @@
 """Global DRF exception formatting for the versioned API."""
 
 import logging
+import re
+import traceback
 
 from django.conf import settings
 from rest_framework.exceptions import ErrorDetail
@@ -31,6 +33,44 @@ _ERROR_MESSAGES = {
     409: 'The request conflicts with the current state of the resource.',
     429: 'Too many requests. Please try again later.',
 }
+
+
+_SENSITIVE_VALUE_PATTERNS = (
+    re.compile(
+        r'(?i)(\b(?:api[_-]?key|api[_-]?secret|password|secret[_-]?key|token|signature|authorization|cookie)\b\s*[:=]\s*)([^\s,;]+)'
+    ),
+    re.compile(r'(?i)\bBearer\s+[^\s,;]+'),
+    re.compile(r'(?i)\bcloudinary://[^\s,;]+'),
+    re.compile(r'\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b'),
+)
+
+
+def _redact_sensitive_text(value):
+    """Remove credential-like values before a traceback reaches deployment logs."""
+
+    redacted = value
+    for pattern in _SENSITIVE_VALUE_PATTERNS:
+        if not pattern.groups:
+            redacted = pattern.sub('[REDACTED]', redacted)
+        else:
+            redacted = pattern.sub(r'\1[REDACTED]', redacted)
+    return redacted
+
+
+def _log_unhandled_exception(exc, request):
+    """Log a useful traceback without logging request bodies, headers, or secrets."""
+
+    request_path = getattr(request, 'path', '<unknown>')
+    safe_traceback = _redact_sensitive_text(
+        ''.join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    )
+    logger.error(
+        'Unhandled API exception of type %s on %s %s.\n%s',
+        type(exc).__name__,
+        getattr(request, 'method', '<unknown>'),
+        request_path,
+        safe_traceback,
+    )
 
 
 def _plain_value(value):
@@ -82,11 +122,12 @@ def custom_exception_handler(exc, context):
     response = drf_exception_handler(exc, context)
     if response is None:
         if settings.DEBUG:
-            logger.exception('Unhandled API exception.')
+            _log_unhandled_exception(exc, context.get('request'))
             return None
-        # Do not include exception text, request data, or tracebacks in production
-        # logs because third-party exceptions can contain connection details.
-        logger.error('Unhandled API exception of type %s.', type(exc).__name__)
+        # Keep the response generic, but retain a redacted traceback in server
+        # logs so provider failures such as Cloudinary HTTP 403 responses can be
+        # diagnosed without logging request data, credentials, or JWT cookies.
+        _log_unhandled_exception(exc, context.get('request'))
         return error_response(
             code='server_error',
             message='An unexpected server error occurred.',
