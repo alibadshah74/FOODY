@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1248 1248" role="img" aria-label="Foody coffee logo"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#9d3c0b"/><stop offset=".3" stop-color="#4b1005"/><stop offset=".7" stop-color="#250602"/><stop offset="1" stop-color="#481005"/></linearGradient>
+<radialGradient id="edge" cx=".94" cy=".98" r=".65"><stop stop-color="#bd4c0b"/><stop offset="1" stop-color="#2a0803" stop-opacity="0"/></radialGradient>
+<linearGradient id="rim" x2=".7" y2="1"><stop stop-color="#fff6dc"/><stop offset=".55" stop-color="#ffe7b5"/><stop offset="1" stop-color="#ffb34b"/></linearGradient>
+<linearGradient id="steam" x1=".8" y1="0" x2=".2" y2="1"><stop stop-color="#ff981e"/><stop offset=".48" stop-color="#fff3d5"/><stop offset="1" stop-color="#ffd18a"/></linearGradient>
+<linearGradient id="amber" x2=".9" y2="1"><stop stop-color="#ffbd43"/><stop offset=".5" stop-color="#ff8b0a"/><stop offset="1" stop-color="#a33b05"/></linearGradient>
+<radialGradient id="cup" cx=".3" cy=".48" r=".8"><stop stop-color="#a63a06"/><stop offset=".65" stop-color="#4a1003"/><stop offset="1" stop-color="#260601"/></radialGradient>
+<linearGradient id="border" x2=".8" y2="1"><stop stop-color="#fff0b7"/><stop offset=".3" stop-color="#a3420b"/><stop offset=".7" stop-color="#8a2907"/><stop offset="1" stop-color="#ffb34b"/></linearGradient>
+<filter id="soft"><feGaussianBlur stdDeviation="13"/></filter><clipPath id="clip"><rect width="1248" height="1248" rx="340"/></clipPath></defs>
+<g clip-path="url(#clip)"><rect width="1248" height="1248" fill="url(#bg)"/><rect width="1248" height="1248" fill="url(#edge)"/><rect x="5" y="5" width="1238" height="1238" rx="335" fill="none" stroke="url(#border)" stroke-width="24" filter="url(#soft)"/><rect x="2" y="2" width="1244" height="1244" rx="338" fill="none" stroke="url(#border)" stroke-width="4"/>
+<path d="M666 139 C810 218 779 337 658 391 C548 440 475 499 554 585 C415 477 489 383 608 329 C713 282 739 216 666 139Z" fill="url(#steam)"/>
+<path d="M777 300 C836 408 765 473 675 500 C616 518 578 547 572 587 C556 511 621 468 691 425 C747 390 777 351 777 300Z" fill="url(#amber)"/>
+<path d="M876 661 C950 587 1036 629 1047 691 C1064 790 962 845 806 881 L827 849 C925 808 1007 742 992 697 C980 659 929 661 884 729Z" fill="url(#rim)"/>
+<path d="M316 609 C312 792 422 956 590 964 C765 981 873 817 891 634 C822 721 436 739 316 609Z" fill="url(#cup)"/>
+<path d="M316 609 C317 779 426 946 590 940 C452 975 325 808 316 609Z" fill="url(#amber)"/>
+<path d="M355 682 L387 700 C396 781 431 838 494 888 C411 838 370 767 355 682Z" fill="url(#amber)"/>
+<path d="M858 668 C842 835 734 970 584 962 C533 961 494 953 462 940 C541 1003 687 981 768 916 C852 850 895 733 891 630Z" fill="url(#rim)"/>
+<path d="M501 551 C386 568 347 602 373 628 C420 684 716 720 830 652 C899 610 824 564 665 546 C812 543 890 582 891 630 C892 687 771 725 602 716 C440 712 315 665 315 611 C315 577 404 543 501 551Z" fill="url(#rim)"/>
+<path d="M395 620 C425 579 647 603 807 650 C704 702 463 680 395 620Z" fill="url(#amber)"/>
+<path d="M439 638 C394 597 545 595 695 638 C582 612 427 602 439 638Z" fill="#ffb52a"/>
+<path d="M383 867 C261 911 327 966 473 992 C646 1024 903 1010 936 914 C947 992 800 1043 604 1037 C421 1034 249 985 249 930 C249 900 306 877 383 867Z" fill="url(#rim)"/>
+<path d="M936 914 C949 1002 756 1060 552 1051 C738 1036 898 991 936 914Z" fill="url(#amber)"/>
+</g></svg>

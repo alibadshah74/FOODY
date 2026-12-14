@@ -29,5 +29,19 @@ describe('Avatar', () => {
     fireEvent.error(image)
     await waitFor(() => expect(screen.getByLabelText('Asha Rao')).toHaveTextContent('AR'))
   })
+
+  it('resolves relative profile image paths against the API host', () => {
+    render(<Avatar src="/media/asha.webp" name="Asha Rao" />)
+    expect(screen.getByRole('img', { name: 'Asha Rao' })).toHaveAttribute(
+      'src',
+      'http://localhost:8000/media/asha.webp',
+    )
+  })
+
+  it('preserves an absolute Cloudinary profile image URL', () => {
+    const cloudinaryUrl = 'https://res.cloudinary.com/foody/image/upload/v1/avatar.webp'
+    render(<Avatar src={cloudinaryUrl} name="Asha Rao" />)
+    expect(screen.getByRole('img', { name: 'Asha Rao' })).toHaveAttribute('src', cloudinaryUrl)
+  })
 })
 

@@ -3,6 +3,7 @@ from decimal import Decimal
 from unittest import skip
 
 from django.conf import settings
+from django.core.files.base import ContentFile
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
@@ -108,6 +109,7 @@ class DashboardApiTests(TestCase):
         self.assertEqual(data['user'], {
             'id': str(self.user.id),
             'display_name': 'Dashboard User',
+            'profile_image': None,
         })
         self.assertEqual(data['stats']['total_groups'], 0)
         self.assertEqual(data['stats']['total_confirmed_payments'], 0)
@@ -117,6 +119,41 @@ class DashboardApiTests(TestCase):
         self.assertEqual(data['recent_transactions'], [])
         self.assertEqual(data['links']['groups'], '/api/v1/groups/')
         self.assertNotIn('email', str(data))
+
+    def test_dashboard_preserves_distinct_profile_image_urls_for_members_and_payers(self):
+        self.user.profile_image.save(
+            'dashboard-user.webp',
+            ContentFile(b'dashboard-user-image'),
+            save=True,
+        )
+        friend = self.friends[0]
+        friend.profile_image.save(
+            'dashboard-friend.webp',
+            ContentFile(b'dashboard-friend-image'),
+            save=True,
+        )
+        group = self._create_group([self.user, friend], name='Avatar Group')
+        self._create_payment(group, self.user)
+
+        response = self._dashboard()
+
+        self.assertEqual(response.status_code, 200)
+        data = response.data['data']
+        expected_urls = {
+            str(self.user.id): self.user.profile_image.url,
+            str(friend.id): friend.profile_image.url,
+        }
+        self.assertEqual(data['user']['profile_image'], expected_urls[str(self.user.id)])
+        summary = data['groups'][0]
+        self.assertEqual(
+            {member['user_id']: member['profile_image'] for member in summary['members']},
+            expected_urls,
+        )
+        self.assertEqual(summary['current_payer']['profile_image'], expected_urls[str(self.user.id)])
+        self.assertEqual(
+            data['recent_transactions'][0]['payer']['profile_image'],
+            expected_urls[str(self.user.id)],
+        )
 
     def test_dashboard_isolated_to_active_memberships(self):
         visible = self._create_group([self.user, self.friends[0]], name='Visible')

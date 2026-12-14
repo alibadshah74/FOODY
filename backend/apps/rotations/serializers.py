@@ -5,7 +5,7 @@ class RotationPayerSerializer(serializers.Serializer):
     membership_id = serializers.UUIDField(allow_null=True)
     user_id = serializers.UUIDField()
     display_name = serializers.CharField()
-    profile_image = serializers.ImageField(allow_null=True, required=False)
+    profile_image = serializers.URLField(allow_null=True, required=False)
     membership_status = serializers.CharField()
 
 
@@ -13,7 +13,7 @@ class RotationMemberDetailSerializer(serializers.Serializer):
     membership_id = serializers.UUIDField()
     user_id = serializers.UUIDField()
     display_name = serializers.CharField()
-    profile_image = serializers.ImageField(allow_null=True, required=False)
+    profile_image = serializers.URLField(allow_null=True, required=False)
     position = serializers.IntegerField(min_value=0)
     membership_status = serializers.CharField()
 

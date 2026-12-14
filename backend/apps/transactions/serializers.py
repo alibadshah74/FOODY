@@ -50,7 +50,7 @@ class PaymentParticipantSnapshotSerializer(serializers.Serializer):
     membership_id = serializers.UUIDField()
     user_id = serializers.UUIDField()
     display_name = serializers.CharField()
-    profile_image = serializers.ImageField(allow_null=True, required=False)
+    profile_image = serializers.URLField(allow_null=True, required=False)
     rotation_position = serializers.IntegerField(min_value=0)
 
 
@@ -58,7 +58,7 @@ class PaymentPayerSnapshotSerializer(serializers.Serializer):
     membership_id = serializers.UUIDField()
     user_id = serializers.UUIDField()
     display_name = serializers.CharField()
-    profile_image = serializers.ImageField(allow_null=True, required=False)
+    profile_image = serializers.URLField(allow_null=True, required=False)
 
 
 class PaymentDetailsSerializer(serializers.Serializer):

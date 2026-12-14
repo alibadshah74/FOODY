@@ -81,7 +81,7 @@ class GroupMemberSummarySerializer(serializers.Serializer):
     membership_id = serializers.UUIDField()
     user_id = serializers.UUIDField()
     display_name = serializers.CharField()
-    profile_image = serializers.ImageField(allow_null=True, required=False)
+    profile_image = serializers.URLField(allow_null=True, required=False)
     membership_status = serializers.CharField()
 
 
@@ -89,7 +89,7 @@ class GroupPayerSummarySerializer(serializers.Serializer):
     membership_id = serializers.UUIDField()
     user_id = serializers.UUIDField()
     display_name = serializers.CharField()
-    profile_image = serializers.ImageField(allow_null=True, required=False)
+    profile_image = serializers.URLField(allow_null=True, required=False)
     membership_status = serializers.CharField(required=False)
 
 

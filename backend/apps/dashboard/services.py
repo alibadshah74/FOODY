@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.db.models import Prefetch, Q
 
+from apps.accounts.image_processing import profile_image_url
 from apps.friendships.models import Friendship
 from apps.groups.models import GroupMembership
 from apps.groups.services import (
@@ -152,6 +153,7 @@ def build_dashboard_projection(user, request=None):
         'user': {
             'id': user.pk,
             'display_name': user.name,
+            'profile_image': profile_image_url(user),
         },
         'stats': {
             **_build_statistics(scope_groups, scope_summaries, user),

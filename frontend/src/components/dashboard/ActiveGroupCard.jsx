@@ -6,6 +6,8 @@ import { Avatar } from '../Avatar'
  * Card representing one active food circle and its next scheduled payer.
  */
 export function ActiveGroupCard({ group }) {
+  const members = group.members ?? []
+
   return (
     <article className="rounded-[18px] bg-white p-5 shadow-[0_2px_10px_rgba(59,32,15,0.03)] sm:p-6">
       <div className="flex items-start justify-between gap-4">
@@ -13,7 +15,14 @@ export function ActiveGroupCard({ group }) {
           <h3 className="font-display text-[22px] leading-[1.15] tracking-[-0.035em] text-espresso sm:text-[24px]">
             {group.name}
           </h3>
-          <p className="mt-1 text-[12px] text-muted">{group.membersLabel}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
+            {members.length > 0 ? members.map((member) => (
+              <span key={member.user_id} className="inline-flex min-w-0 items-center gap-1.5">
+                <Avatar src={member.profile_image} name={member.display_name} sizeClass="h-5 w-5" textClass="text-[7px]" />
+                <span className="truncate">{member.display_name}</span>
+              </span>
+            )) : group.membersLabel}
+          </div>
         </div>
 
         <Link

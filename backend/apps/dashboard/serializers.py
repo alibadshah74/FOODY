@@ -8,6 +8,7 @@ from apps.transactions.serializers import PaymentHistoryItemSerializer
 class DashboardUserSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     display_name = serializers.CharField()
+    profile_image = serializers.URLField(allow_null=True, required=False)
 
 
 class DashboardStatisticsSerializer(serializers.Serializer):

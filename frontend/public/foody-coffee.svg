@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="180 40 950 1180" role="img" aria-label="Foody coffee ribbon logo">
+<defs>
+<linearGradient id="gold" x1="0" y1="0" x2=".85" y2="1"><stop stop-color="#a33c08"/><stop offset=".28" stop-color="#f7a52e"/><stop offset=".48" stop-color="#ffe5ad"/><stop offset=".7" stop-color="#f89b24"/><stop offset="1" stop-color="#8b2c06"/></linearGradient>
+<linearGradient id="cream" x1="0" y1="0" x2="1" y2=".7"><stop stop-color="#d47b20"/><stop offset=".36" stop-color="#fff1d0"/><stop offset=".66" stop-color="#ffc16a"/><stop offset="1" stop-color="#a33b08"/></linearGradient>
+<linearGradient id="dark" x1=".8" y1="0" x2=".1" y2="1"><stop stop-color="#351005"/><stop offset=".45" stop-color="#692006"/><stop offset=".78" stop-color="#b94a0b"/><stop offset="1" stop-color="#ffb13b"/></linearGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="1" y2=".4"><stop stop-color="#ffe2a3"/><stop offset=".45" stop-color="#fff4d8"/><stop offset="1" stop-color="#d46a13"/></linearGradient>
+</defs>
+<!-- Steam, two folded ribbons -->
+<path fill="url(#dark)" d="M600 75 C815 132 837 340 682 418 C565 478 474 486 465 575 C409 493 450 410 557 338 C682 254 739 185 600 75Z"/>
+<path fill="url(#gold)" d="M600 75 C755 121 818 261 731 355 C656 435 480 450 465 575 C420 490 467 413 558 351 C687 264 755 185 600 75Z"/>
+<path fill="url(#cream)" d="M600 75 C743 175 733 282 628 359 C544 420 460 460 465 575 C436 499 474 423 565 360 C682 279 744 183 600 75Z"/>
+<path fill="url(#dark)" d="M788 290 C882 432 809 512 680 524 C575 534 506 559 505 637 C462 548 518 491 624 455 C727 421 789 381 788 290Z"/>
+<path fill="url(#gold)" d="M788 290 C851 402 793 480 678 493 C568 506 505 550 505 637 C477 551 532 497 632 463 C734 429 795 379 788 290Z"/>
+<!-- Handle -->
+<path fill="url(#gold)" fill-rule="evenodd" d="M866 660 C952 569 1060 620 1084 705 C1124 852 948 944 773 976 C923 900 1001 803 975 740 C958 694 916 703 880 751Z"/>
+<path fill="url(#cream)" d="M866 660 C952 569 1060 620 1084 705 C1110 814 1015 902 773 976 C967 889 1061 783 1034 712 C1008 648 933 670 880 751Z"/>
+<!-- Cup body -->
+<path fill="url(#dark)" d="M226 642 C228 785 279 944 414 1034 C495 1084 660 1058 755 978 C850 897 892 766 897 657 C889 735 724 766 557 785 C390 803 275 737 226 642Z"/>
+<path fill="url(#cream)" d="M226 642 C245 705 392 733 556 718 C717 703 835 679 897 657 C874 769 747 792 567 824 C419 850 330 902 350 967 C264 879 230 758 226 642Z"/>
+<path fill="url(#gold)" d="M778 581 C865 594 906 624 897 657 C875 751 744 786 567 824 C419 850 330 902 350 967 C299 896 307 825 405 783 C530 730 817 737 865 652 C882 624 837 594 778 581Z"/>
+<!-- Open rim with transparent center -->
+<path fill="url(#dark)" d="M456 568 C314 573 226 604 226 642 C226 695 381 727 557 718 C738 708 884 679 897 657 C906 624 865 594 778 581 C863 619 838 653 750 674 C634 701 459 689 390 662 C333 640 377 591 456 568Z"/>
+<path fill="url(#rim)" d="M456 568 C314 573 226 604 226 642 C226 695 381 727 557 718 C738 708 884 679 897 657 C861 688 721 699 557 697 C393 695 295 667 295 630 C295 602 373 578 456 568Z"/>
+<path fill="url(#gold)" d="M897 657 C865 829 790 922 631 970 C548 995 476 1010 414 1034 C474 982 563 962 637 939 C778 895 851 814 897 657Z"/>
+<!-- Sweeping saucer -->
+<path fill="url(#dark)" d="M275 1182 C338 1040 518 987 699 977 C818 970 918 992 974 1044 C819 1008 669 1046 514 1095 C410 1128 329 1151 275 1182Z"/>
+<path fill="url(#rim)" d="M275 1182 C338 1040 518 987 699 977 C818 970 918 992 974 1044 C830 997 663 1024 508 1075 C405 1109 321 1140 275 1182Z"/>
+</svg>

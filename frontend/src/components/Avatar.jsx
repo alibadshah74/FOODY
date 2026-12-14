@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { apiClient } from '../services/api'
 
 function normalizeAvatarName(value) {
   if (typeof value === 'string') {
@@ -19,6 +20,16 @@ function normalizeAvatarName(value) {
   return 'Foody member'
 }
 
+function resolveAvatarSource(value) {
+  if (typeof value !== 'string' || !value.trim()) return null
+  const source = value.trim()
+  try {
+    return new URL(source, apiClient.defaults.baseURL).toString()
+  } catch {
+    return source
+  }
+}
+
 /**
  * Circular user avatar with graceful initials fallback if an image fails to load.
  */
@@ -29,7 +40,7 @@ export function Avatar({ src, name, sizeClass = 'h-9 w-9', textClass = 'text-xs'
   }, [src])
 
   const safeName = normalizeAvatarName(name)
-  const safeSrc = typeof src === 'string' && src.trim() ? src : null
+  const safeSrc = resolveAvatarSource(src)
   const initials = safeName
     .split(' ')
     .filter(Boolean)
