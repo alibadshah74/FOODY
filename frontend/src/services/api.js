@@ -37,6 +37,32 @@ let sessionExpiredHandler = null
 let sessionExpiredNotified = false
 const inFlightGetRequests = new Map()
 
+class InvalidApiResponse extends Error {}
+
+function requireUser(user) {
+  if (!user?.id || typeof user.name !== 'string') {
+    throw new InvalidApiResponse('Foody returned an incomplete user profile.')
+  }
+  return user
+}
+
+function requireFriendsPage(page) {
+  if (!Number.isSafeInteger(page?.count) || page.count < 0 || !Array.isArray(page.results)) {
+    throw new InvalidApiResponse('Foody returned an incomplete friends list.')
+  }
+  return page
+}
+
+function requireDashboard(data) {
+  const stats = data?.stats
+  const counts = ['friends_count', 'active_groups', 'total_confirmed_payments', 'total_groups']
+  if (!stats || !counts.every((key) => Number.isSafeInteger(stats[key]) && stats[key] >= 0)
+    || !Array.isArray(data.groups) || !Array.isArray(data.recent_transactions)) {
+    throw new InvalidApiResponse('Foody returned incomplete dashboard statistics. Please try again.')
+  }
+  return data
+}
+
 function getCookie(name) {
   if (typeof document === 'undefined') return null
   const prefix = `${name}=`
@@ -141,6 +167,13 @@ apiClient.interceptors.request.use(async (config) => {
 
 apiClient.interceptors.response.use(
   (response) => {
+    if (response.status !== 204) {
+      const contentType = response.headers?.['content-type'] ?? ''
+      if (!/^application\/json(?:\s*;|$)/i.test(contentType)
+        || response.data?.success !== true || !Object.hasOwn(response.data, 'data')) {
+        throw new InvalidApiResponse('The Foody API returned an unexpected response. Please try again.')
+      }
+    }
     const url = response.config?.url?.replace(/^\//, '')
     if (url === 'accounts/login/' || url === REFRESH_ENDPOINT) {
       sessionExpiredNotified = false
@@ -187,6 +220,7 @@ export function unwrapApiResponse(response) {
 }
 
 export function getApiError(error, fallback = 'Something went wrong. Please try again.') {
+  if (error instanceof InvalidApiResponse) return { message: error.message, fields: {} }
   if (!error?.response) {
     return { message: 'Unable to reach Foody. Check your connection and try again.', fields: {} }
   }
@@ -210,10 +244,10 @@ export function getApiError(error, fallback = 'Something went wrong. Please try 
 
 export const authApi = {
   register: (payload) => apiClient.post('accounts/register/', payload).then(unwrapApiResponse),
-  login: (payload) => apiClient.post('accounts/login/', payload).then(unwrapApiResponse),
+  login: (payload) => apiClient.post('accounts/login/', payload).then(unwrapApiResponse).then(requireUser),
   logout: () => apiClient.post('accounts/logout/', null, { skipAuthRefresh: true }).then(unwrapApiResponse),
-  verify: () => getJson('accounts/verify/', {}, 'accounts/verify/'),
-  profile: () => getJson('accounts/profile/', {}, 'accounts/profile/'),
+  verify: () => getJson('accounts/verify/', {}, 'accounts/verify/').then(requireUser),
+  profile: () => getJson('accounts/profile/', {}, 'accounts/profile/').then(requireUser),
   updateProfile: (payload, config = {}) => apiClient.patch(
     'accounts/profile/',
     payload,
@@ -231,11 +265,11 @@ export const friendsApi = {
     ...config,
     params: { q: query, page_size: 50, ...config.params },
   }, `users/search/?${query}&${serializeParams(config.params)}`),
-  listFriends: (params = {}) => getJson('friends/', { params }),
+  listFriends: (params = {}) => getJson('friends/', { params }).then(requireFriendsPage),
   listRequests: (direction, params = {}) => getJson('friend-requests/', {
     params: { direction, ...params },
   }),
-  page: (url) => getJson(url, {}, url),
+  page: (url) => getJson(url, {}, url).then(requireFriendsPage),
   sendRequest: (receiverId) => apiClient.post('friend-requests/', { receiver_id: receiverId }).then(unwrapApiResponse),
   acceptRequest: (requestId) => apiClient.post(`friend-requests/${requestId}/accept/`).then(unwrapApiResponse),
   rejectRequest: (requestId) => apiClient.post(`friend-requests/${requestId}/reject/`).then(unwrapApiResponse),
@@ -243,7 +277,7 @@ export const friendsApi = {
 }
 
 export const dashboardApi = {
-  get: () => getJson('dashboard/', {}, 'dashboard/'),
+  get: () => getJson('dashboard/', {}, 'dashboard/').then(requireDashboard),
 }
 
 export const groupsApi = {

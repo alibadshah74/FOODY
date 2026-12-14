@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { ActiveGroupCard } from '../components/dashboard/ActiveGroupCard'
@@ -15,8 +15,10 @@ import { DashboardSkeleton } from '../components/skeletons/PageSkeletons'
 export function DashboardPage() {
   const dispatch = useDispatch()
   const authUser = useSelector((state) => state.auth.user)
-  const { data, status, lastLoadedAt } = useSelector((state) => state.dashboard)
+  const { data, status, lastLoadedAt, error } = useSelector((state) => state.dashboard)
   const requestId = useRef(0)
+  const [attempt, setAttempt] = useState(0)
+  const retry = () => setAttempt((previous) => previous + 1)
 
   useEffect(() => {
     if (data && isFresh(lastLoadedAt)) return undefined
@@ -28,7 +30,7 @@ export function DashboardPage() {
       if (currentRequest === requestId.current) dispatch(dashboardFailed(getApiError(error, 'Dashboard could not be loaded.').message))
     })
     return () => { requestId.current += 1 }
-  }, [data, dispatch, lastLoadedAt])
+  }, [data, dispatch, lastLoadedAt, attempt])
 
   const groups = useMemo(() => (data?.groups ?? []).map(mapGroupSummary), [data])
   const recentPayments = useMemo(() => (data?.recent_transactions ?? []).map(mapTransaction), [data])
@@ -36,7 +38,15 @@ export function DashboardPage() {
   const currentUser = { name: authUser?.name ?? 'Foody member', avatar: authUser?.profile_image, status: 'Current payer - You' }
 
   if (status === 'error' && !data) {
-    return <DashboardLayout pageTitle="Overview"><div className="group-dashboard-state" role="alert"><h1>Dashboard unavailable</h1><p>Dashboard data could not be loaded.</p><button type="button" className="button-primary" onClick={() => window.location.reload()}>Try again</button></div></DashboardLayout>
+    return (
+      <DashboardLayout pageTitle="Overview">
+        <div className="group-dashboard-state" role="alert">
+          <h1>Dashboard unavailable</h1>
+          <p>{error}</p>
+          <button type="button" className="button-primary" onClick={retry}>Try again</button>
+        </div>
+      </DashboardLayout>
+    )
   }
 
   if (!data) {
@@ -45,13 +55,19 @@ export function DashboardPage() {
 
   const stats = data.stats
   const statCards = [
-    { id: 'friends', label: 'Total Friends', value: String(stats.friends_count ?? 0), subtitle: 'Your food-loving circle' },
+    { id: 'friends', label: 'Total Friends', value: String(stats.friends_count), subtitle: 'Your food-loving circle' },
     { id: 'groups', label: 'Active Groups', value: String(stats.active_groups), subtitle: 'Every circle, its own turn' },
     { id: 'payments', label: 'Total Payments', value: String(stats.total_confirmed_payments), subtitle: 'Treats shared so far' },
   ]
 
   return (
     <DashboardLayout pageTitle="Overview">
+      {error && (
+        <div className="group-dashboard-state" role="alert">
+          <p>{error} Showing your last loaded dashboard.</p>
+          <button type="button" className="button-secondary" onClick={retry}>Try again</button>
+        </div>
+      )}
       <section aria-label="Welcome" className="lg:flex lg:items-center lg:justify-between lg:gap-6">
         <div>
           <h1 className="font-display text-[34px] leading-[1.08] tracking-[-0.05em] text-espresso sm:text-[38px] lg:text-[42px]">Welcome back, {(authUser?.name ?? 'there').split(/\s+/)[0]}.</h1>

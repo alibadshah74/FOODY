@@ -23,7 +23,9 @@ const dashboardSlice = createSlice({
       state.lastLoadedAt = 0
     },
     dashboardFriendsCountUpdated(state, action) {
-      if (state.data?.stats) state.data.stats.friends_count = Math.max(0, Number(action.payload) || 0)
+      if (state.data && Number.isSafeInteger(action.payload) && action.payload >= 0) {
+        state.data.stats.friends_count = action.payload
+      }
     },
     setDashboard(state, action) {
       state.data = action.payload

@@ -69,9 +69,13 @@ DJANGO_JWT_REFRESH_TOKEN_LIFETIME_DAYS=7
 
 1. Deploy or verify the backend with the production environment and migrations.
 2. Verify `/api/v1/health/` and `/api/v1/readiness/` on the backend origin.
-3. Deploy the frontend with `VITE_API_BASE_URL=/api/v1/`.
-4. Verify the frontend's `/api/v1/health/` path reaches Django through the
-   rewrite.
+3. Deploy the frontend with Vercel Root Directory `frontend` and
+   `VITE_API_BASE_URL=/api/v1/` so the build includes `frontend/vercel.json`.
+4. On the frontend deployment, request `/api/v1/health/` with
+   `Accept: application/json` and check for HTTP 200, JSON, and `data.status = "ok"`.
+   With no cookies, `/api/v1/accounts/verify/`, `/api/v1/accounts/profile/`,
+   `/api/v1/friends/`, and `/api/v1/dashboard/` must each return HTTP 401 and JSON.
+   Use these exact trailing-slash URLs and check the responses before promotion.
 5. In a fresh browser profile, run signup, login, refresh/session restoration,
    logout, profile update, and one protected application flow.
 6. Inspect cookies only through browser developer tools or an approved test

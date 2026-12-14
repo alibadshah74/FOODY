@@ -31,7 +31,8 @@ describe('API client and error handling', () => {
   let api
 
   beforeAll(async () => {
-    api = await import('./api')
+    vi.resetModules()
+    api = await vi.importActual('./api')
   })
 
   beforeEach(() => {
@@ -181,9 +182,13 @@ describe('API client and error handling', () => {
   })
 
   it('maps the authenticated, friendship, dashboard, and group API calls', async () => {
+    const userResponse = { data: { data: { id: '1', name: 'Meera' } } }
+    const friendsPage = { data: { data: { count: 0, results: [] } } }
     await api.authApi.register({ email: 'a@example.com' })
+    axiosPost.mockResolvedValueOnce(userResponse)
     await api.authApi.login({ email: 'a@example.com' })
     await api.authApi.logout()
+    axiosGet.mockResolvedValueOnce(userResponse).mockResolvedValueOnce(userResponse)
     await api.authApi.verify()
     await api.authApi.profile()
     await api.authApi.changePassword({ old_password: 'a', new_password: 'b' })
@@ -191,13 +196,19 @@ describe('API client and error handling', () => {
     await api.authApi.resetPassword({ token: 't' })
 
     await api.friendsApi.searchUsers('me', { params: { page: 2 } })
+    axiosGet.mockResolvedValueOnce(friendsPage)
     await api.friendsApi.listFriends({ page: 1 })
     await api.friendsApi.listRequests('incoming', { page: 1 })
+    axiosGet.mockResolvedValueOnce(friendsPage)
     await api.friendsApi.page('/api/v1/friends/?page=2')
     await api.friendsApi.sendRequest('2')
     await api.friendsApi.acceptRequest('3')
     await api.friendsApi.rejectRequest('4')
     await api.friendsApi.removeFriend('5')
+    axiosGet.mockResolvedValueOnce({ data: { data: {
+      stats: { friends_count: 0, active_groups: 0, total_confirmed_payments: 0, total_groups: 0 },
+      groups: [], recent_transactions: [],
+    } } })
     await api.dashboardApi.get()
 
     await api.groupsApi.list({ page: 1 })
