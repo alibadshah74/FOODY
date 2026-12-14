@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { apiClient } from '../services/api'
 
 function normalizeAvatarName(value) {
   if (typeof value === 'string') {
@@ -23,11 +22,8 @@ function normalizeAvatarName(value) {
 function resolveAvatarSource(value) {
   if (typeof value !== 'string' || !value.trim()) return null
   const source = value.trim()
-  try {
-    return new URL(source, apiClient.defaults.baseURL).toString()
-  } catch {
-    return source
-  }
+  if (/^(?:https?:)?\/\//i.test(source)) return source
+  return source.startsWith('/') ? source : `/${source}`
 }
 
 /**

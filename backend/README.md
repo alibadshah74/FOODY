@@ -30,7 +30,7 @@ Required settings include:
 - `DJANGO_ALLOWED_HOSTS`
 - Either `DATABASE_URL` or `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`
 - `DB_SSLMODE` when using the individual `DB_*` settings (or as the fallback for a URL without `sslmode`)
-- `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS`
+- `DJANGO_CORS_ALLOWED_ORIGINS` and `DJANGO_CSRF_TRUSTED_ORIGINS`
 - `DJANGO_PASSWORD_RESET_FRONTEND_URL` should point to the frontend route that accepts `uid` and `token` query parameters.
 - `DJANGO_CLOUDINARY_ENABLED=True` and the backend-only `CLOUDINARY_CLOUD_NAME`,
   `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in production.
@@ -212,13 +212,32 @@ The generated `schema.yml` is a temporary artifact and should not be committed u
 
 ## Security and deployment notes
 
-For production, use `DJANGO_DEBUG=False`, HTTPS CORS/CSRF origins, secure cookies, a positive HSTS duration, and a properly protected secret. If the Vercel frontend and Django API use different sites, set `DJANGO_AUTH_COOKIE_SAMESITE=None`, `DJANGO_REFRESH_COOKIE_SAMESITE=None`, and `DJANGO_CSRF_COOKIE_SAMESITE=None` together with their secure flags; otherwise same-site deployments can use `Lax`. Configure exact frontend and API origins, never `*`. If TLS is terminated by a trusted reverse proxy, configure `DJANGO_USE_X_FORWARDED_PROTO=True` only when that proxy overwrites and protects the header.
+For production, use `DJANGO_DEBUG=False`, HTTPS CORS/CSRF origins, secure
+cookies, a positive HSTS duration, and a properly protected secret. Foody's
+production frontend uses a same-origin `/api/*` proxy to the fixed Django
+deployment. Keep `DJANGO_AUTH_COOKIE_SAMESITE=Lax`,
+`DJANGO_REFRESH_COOKIE_SAMESITE=Lax`, and `DJANGO_CSRF_COOKIE_SAMESITE=Lax`;
+keep all cookie secure flags enabled, leave the access and refresh cookie
+domains unset, and keep access and refresh cookies HTTP-only. Configure exact
+frontend origins, never `*`.
 
-Vercel's serverless filesystem is ephemeral, so deploy the React/Vite frontend to
-Vercel and keep the Django API on a Django-compatible HTTPS service (or a
-separately configured Vercel Python function). Set `VITE_API_BASE_URL` to the
-deployed API's `/api/v1/` base URL, add the Vercel origin to both backend origin
-allowlists, and set the Cloudinary credentials only in the backend deployment's
+The browser still sends the frontend origin in `Origin` on unsafe requests, so
+the frontend HTTPS origin must remain in both
+`DJANGO_CORS_ALLOWED_ORIGINS` and `DJANGO_CSRF_TRUSTED_ORIGINS` even though
+normal browser API calls are same-origin. The legacy names
+`CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS` are accepted temporarily;
+configure only the new names in new environments.
+`DJANGO_ALLOWED_HOSTS` must contain the backend host received by the proxy
+(and the frontend host only if the hosting layer preserves it). If TLS is
+terminated by a trusted reverse proxy, configure
+`DJANGO_USE_X_FORWARDED_PROTO=True` only when that proxy overwrites and protects
+the header; never enable it to trust arbitrary public client headers.
+
+Vercel's serverless filesystem is ephemeral, so deploy the React/Vite frontend
+to Vercel and keep the Django API on a Django-compatible HTTPS service (or a
+separately configured Vercel Python function). Set
+`VITE_API_BASE_URL=/api/v1/`; the frontend Vercel rewrite owns the upstream
+destination. Set Cloudinary credentials only in the backend deployment's
 secret environment. Do not place Cloudinary or JWT values in `VITE_*` variables.
 
 After deployment, verify the Cloudinary path with an authenticated profile

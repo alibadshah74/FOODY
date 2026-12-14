@@ -1,9 +1,11 @@
 """Tests for shared API infrastructure."""
 
+import os
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, override_settings
 from rest_framework.exceptions import NotAuthenticated, NotFound, PermissionDenied, ValidationError
 from rest_framework.request import Request
@@ -12,6 +14,7 @@ from rest_framework.test import APIClient, APIRequestFactory
 from apps.common.exceptions import custom_exception_handler
 from apps.common.permissions import IsOwner
 from apps.common.responses import success_response
+from config.settings import _env_value
 
 
 class CommonApiTests(SimpleTestCase):
@@ -183,6 +186,21 @@ class CommonApiTests(SimpleTestCase):
         self.assertTrue(
             set(settings.CORS_ALLOWED_ORIGINS).issubset(settings.CSRF_TRUSTED_ORIGINS)
         )
+
+    def test_legacy_environment_alias_rejects_conflicting_values(self):
+        with patch.dict(
+            os.environ,
+            {
+                'DJANGO_TEST_CANONICAL': 'canonical-value',
+                'TEST_LEGACY': 'legacy-value',
+            },
+            clear=False,
+        ):
+            with self.assertRaisesMessage(
+                ImproperlyConfigured,
+                'DJANGO_TEST_CANONICAL, TEST_LEGACY contain conflicting values',
+            ):
+                _env_value('DJANGO_TEST_CANONICAL', legacy_names=('TEST_LEGACY',))
 
     def test_is_owner_supports_user_and_owner_conventions(self):
         user = SimpleNamespace(pk='owner-id')

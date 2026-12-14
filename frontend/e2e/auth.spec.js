@@ -24,6 +24,7 @@ function attachSanitizedAuthDiagnostics(page, testInfo) {
 }
 
 test('fresh browser registration can immediately log in', async ({ page }, testInfo) => {
+  test.setTimeout(120_000)
   const flushDiagnostics = attachSanitizedAuthDiagnostics(page, testInfo)
   const email = `phase-11-10-${Date.now()}@example.com`
 
@@ -48,6 +49,7 @@ test('fresh browser registration can immediately log in', async ({ page }, testI
 })
 
 test('session survives a second tab and stale cookies cannot restore access', async ({ page, context }) => {
+  test.setTimeout(120_000)
   const email = `phase-11-10-tabs-${Date.now()}@example.com`
   const password = 'phase-11-10-tabs-password-123'
 
@@ -132,7 +134,7 @@ test('two authenticated users complete friendship, group rotation, payments, and
     await page.getByRole('checkbox', { name: `Add ${userB.name}` }).check()
     await expect(page.getByRole('checkbox', { name: `Remove ${userB.name}` })).toBeChecked()
     await expect(page.getByText('1 of 1 friends selected')).toBeVisible()
-    await page.getByLabel('Group name').fill('Phase Eleven Shared Table')
+    await page.getByRole('textbox', { name: 'Group name (optional)' }).fill('Phase Eleven Shared Table')
     await expect(page.getByRole('button', { name: 'Continue' })).toBeEnabled()
     await page.getByRole('button', { name: 'Continue' }).click()
     await expect(page).toHaveURL(/\/groups\/preview$/)

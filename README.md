@@ -56,19 +56,26 @@ npm run build
 ### Vercel deployment
 
 The frontend is Vercel-compatible and can be deployed with `frontend/` as the
-Vercel project root. Set `VITE_API_BASE_URL` to the HTTPS Django API base URL
-including `/api/v1/`, then run the frontend build command `npm run build` with
-the output directory `dist`. The Django API must run on a Django-compatible
-HTTPS service (or an explicitly configured Vercel Python function); Vercel's
-local filesystem is not durable for Django media.
+Vercel project root. Browser requests use the same-origin `/api/v1/` base URL.
+`frontend/vercel.json` proxies `/api/*` to the fixed Django deployment before
+the SPA fallback, so authentication cookies are first-party to the frontend.
+The Vite development server provides the equivalent `/api` proxy to local
+Django.
 
-For the production API, set `DJANGO_DEBUG=False`, exact HTTPS CORS and CSRF
-origins, secure cookies, and the three backend-only Cloudinary variables. When
-the Vercel frontend and API are on different sites, use `SameSite=None` for
-the auth, refresh, and CSRF cookies. Profile photos are stored in Cloudinary
-under `foody/profile_photos/`, and the API returns their CDN URLs. Never expose
-Cloudinary credentials or authentication cookies/tokens through frontend
-environment variables.
+Deploy the backend first, then configure the frontend project and run
+`npm run build` with output directory `dist`. The Django API must run on a
+Django-compatible HTTPS service (or an explicitly configured Vercel Python
+function); Vercel's local filesystem is not durable for Django media.
+
+For the production API, set `DJANGO_DEBUG=False`, exact HTTPS CSRF/CORS
+origins, secure cookies, and the backend-only Cloudinary variables. The
+same-origin proxy uses host-only `Secure`, `HttpOnly`, `SameSite=Lax` access and
+refresh cookies; leave both cookie-domain variables unset. Set
+`DJANGO_USE_X_FORWARDED_PROTO=True` only when the trusted Vercel/proxy layer
+overwrites `X-Forwarded-Proto` and direct untrusted proxying is not allowed.
+Profile photos are stored in Cloudinary under `foody/profile_photos/`, and the
+API returns their CDN URLs. Never expose Cloudinary credentials or
+authentication cookies/tokens through frontend environment variables.
 
 ## Backend setup
 

@@ -12,8 +12,25 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
 
-def _required_env(name):
-    value = os.getenv(name, '').strip()
+def _env_value(name, legacy_names=(), default=None):
+    """Read a canonical variable with a temporary, conflict-checked alias."""
+
+    names = (name, *legacy_names)
+    configured = [(candidate, os.getenv(candidate).strip()) for candidate in names if os.getenv(candidate) is not None]
+    if not configured:
+        return default
+
+    values = {value for _, value in configured}
+    if len(values) > 1:
+        conflicting_names = ', '.join(candidate for candidate, _ in configured)
+        raise ImproperlyConfigured(
+            f'{conflicting_names} contain conflicting values; configure only {name}.'
+        )
+    return configured[0][1]
+
+
+def _required_env(name, legacy_names=()):
+    value = _env_value(name, legacy_names=legacy_names, default='')
     if not value:
         raise ImproperlyConfigured(f'{name} must be set in backend/.env or the process environment.')
     if value.lower().startswith('replace-with-') or (value.startswith('<') and value.endswith('>')):
@@ -92,8 +109,8 @@ def _cookie_path(name, default='/'):
     return value
 
 
-def _required_origins(name):
-    raw_origins = _required_env(name)
+def _required_origins(name, legacy_names=()):
+    raw_origins = _required_env(name, legacy_names=legacy_names)
     origins = []
 
     for raw_origin in raw_origins.split(','):
@@ -470,8 +487,14 @@ STORAGES = {
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-CORS_ALLOWED_ORIGINS = _required_origins('CORS_ALLOWED_ORIGINS')
-CSRF_TRUSTED_ORIGINS = _required_origins('CSRF_TRUSTED_ORIGINS')
+CORS_ALLOWED_ORIGINS = _required_origins(
+    'DJANGO_CORS_ALLOWED_ORIGINS',
+    legacy_names=('CORS_ALLOWED_ORIGINS',),
+)
+CSRF_TRUSTED_ORIGINS = _required_origins(
+    'DJANGO_CSRF_TRUSTED_ORIGINS',
+    legacy_names=('CSRF_TRUSTED_ORIGINS',),
+)
 
 if not set(CORS_ALLOWED_ORIGINS).issubset(CSRF_TRUSTED_ORIGINS):
     raise ImproperlyConfigured(

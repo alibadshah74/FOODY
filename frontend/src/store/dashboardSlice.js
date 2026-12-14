@@ -22,6 +22,9 @@ const dashboardSlice = createSlice({
       state.status = state.data ? 'stale' : 'idle'
       state.lastLoadedAt = 0
     },
+    dashboardFriendsCountUpdated(state, action) {
+      if (state.data?.stats) state.data.stats.friends_count = Math.max(0, Number(action.payload) || 0)
+    },
     setDashboard(state, action) {
       state.data = action.payload
       state.status = 'ready'
@@ -38,6 +41,7 @@ const dashboardSlice = createSlice({
 export const {
   clearDashboard,
   dashboardFailed,
+  dashboardFriendsCountUpdated,
   dashboardInvalidated,
   dashboardLoading,
   setDashboard,

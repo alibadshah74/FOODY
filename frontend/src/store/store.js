@@ -1,9 +1,9 @@
-import { configureStore, createListenerMiddleware } from '@reduxjs/toolkit'
+import { configureStore, createListenerMiddleware, isAnyOf } from '@reduxjs/toolkit'
 import authReducer, { sessionEnded, userProfileUpdated } from './authSlice'
-import dashboardReducer, { clearDashboard, dashboardInvalidated } from './dashboardSlice'
+import dashboardReducer, { clearDashboard, dashboardFriendsCountUpdated, dashboardInvalidated } from './dashboardSlice'
 import groupsReducer, { clearGroups, groupsInvalidated } from './groupSlice'
 import groupSelectionReducer, { clearGroupSelection } from './groupSelectionSlice'
-import friendsReducer, { clearFriends, friendsInvalidated } from './friendsSlice'
+import friendsReducer, { appendAcceptedFriends, clearFriends, friendsInvalidated, removeFriendFromState, setAcceptedFriends } from './friendsSlice'
 import settingsReducer, { clearSettings, clearStoredPreferences } from './settingsSlice'
 import transactionsReducer, { clearTransactions, transactionsInvalidated } from './transactionsSlice'
 
@@ -18,6 +18,14 @@ privateDataResetMiddleware.startListening({
     listenerApi.dispatch(clearSettings())
     listenerApi.dispatch(clearTransactions())
     clearStoredPreferences()
+  },
+})
+
+privateDataResetMiddleware.startListening({
+  matcher: isAnyOf(setAcceptedFriends, appendAcceptedFriends, removeFriendFromState),
+  effect: (_, listenerApi) => {
+    const count = listenerApi.getState().friendsDirectory.acceptedPage.count
+    listenerApi.dispatch(dashboardFriendsCountUpdated(count))
   },
 })
 

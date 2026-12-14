@@ -30,11 +30,11 @@ describe('Avatar', () => {
     await waitFor(() => expect(screen.getByLabelText('Asha Rao')).toHaveTextContent('AR'))
   })
 
-  it('resolves relative profile image paths against the API host', () => {
+  it('keeps relative profile image paths on the frontend origin', () => {
     render(<Avatar src="/media/asha.webp" name="Asha Rao" />)
     expect(screen.getByRole('img', { name: 'Asha Rao' })).toHaveAttribute(
       'src',
-      'http://localhost:8000/media/asha.webp',
+      '/media/asha.webp',
     )
   })
 

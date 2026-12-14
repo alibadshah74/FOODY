@@ -12,6 +12,7 @@ class DashboardUserSerializer(serializers.Serializer):
 
 
 class DashboardStatisticsSerializer(serializers.Serializer):
+    friends_count = serializers.IntegerField(min_value=0)
     total_groups = serializers.IntegerField(min_value=0)
     active_groups = serializers.IntegerField(min_value=0)
     operational_groups = serializers.IntegerField(min_value=0)

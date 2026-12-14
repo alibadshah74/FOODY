@@ -12,6 +12,7 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.accounts.models import User
+from apps.friendships.models import Friendship
 from apps.groups.models import Group, GroupMembership
 from apps.groups.services import generate_canonical_group_key
 from apps.rotations.models import GroupRotation, RotationMember
@@ -112,6 +113,7 @@ class DashboardApiTests(TestCase):
             'profile_image': None,
         })
         self.assertEqual(data['stats']['total_groups'], 0)
+        self.assertEqual(data['stats']['friends_count'], 0)
         self.assertEqual(data['stats']['total_confirmed_payments'], 0)
         self.assertEqual(data['stats']['total_recorded_spending'], '0.00')
         self.assertEqual(data['stats']['total_personally_paid'], '0.00')
@@ -119,6 +121,33 @@ class DashboardApiTests(TestCase):
         self.assertEqual(data['recent_transactions'], [])
         self.assertEqual(data['links']['groups'], '/api/v1/groups/')
         self.assertNotIn('email', str(data))
+
+    def test_dashboard_counts_only_active_accepted_friendships_in_both_directions(self):
+        Friendship.objects.create(
+            sender=self.user,
+            receiver=self.friends[0],
+            status=Friendship.Status.ACCEPTED,
+        )
+        Friendship.objects.create(
+            sender=self.friends[1],
+            receiver=self.user,
+            status=Friendship.Status.ACCEPTED,
+        )
+        Friendship.objects.create(
+            sender=self.user,
+            receiver=self.friends[2],
+            status=Friendship.Status.PENDING,
+        )
+        Friendship.objects.create(
+            sender=self.friends[3],
+            receiver=self.user,
+            status=Friendship.Status.REJECTED,
+        )
+
+        response = self._dashboard()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['data']['stats']['friends_count'], 2)
 
     def test_dashboard_preserves_distinct_profile_image_urls_for_members_and_payers(self):
         self.user.profile_image.save(

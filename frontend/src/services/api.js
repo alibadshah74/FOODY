@@ -1,6 +1,5 @@
 import axios from 'axios'
 
-const DEFAULT_API_PORT = '8000'
 const SAFE_METHODS = new Set(['get', 'head', 'options'])
 const CSRF_ENDPOINT = 'accounts/csrf/'
 const REFRESH_ENDPOINT = 'accounts/refresh/'
@@ -17,10 +16,9 @@ function normalizeBaseUrl(value) {
 }
 
 function getDefaultApiBaseUrl() {
-  if (typeof window === 'undefined') return `http://127.0.0.1:${DEFAULT_API_PORT}/api/v1/`
-  const hostname = window.location.hostname
-  const localHost = hostname === 'localhost' || hostname === '127.0.0.1' ? hostname : '127.0.0.1'
-  return `${window.location.protocol}//${localHost}:${DEFAULT_API_PORT}/api/v1/`
+  // Browser requests stay on the frontend origin in every environment. Vite
+  // proxies this path locally and Vercel proxies it in production.
+  return '/api/v1/'
 }
 
 export const apiClient = axios.create({

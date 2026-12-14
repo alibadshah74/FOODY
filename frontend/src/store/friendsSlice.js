@@ -105,11 +105,12 @@ const friendsSlice = createSlice({
       state.error = action.payload ?? 'That friend action could not be completed.'
     },
     removeFriendFromState(state, action) {
+      const hadFriend = state.acceptedFriends.some((friend) => friend.friendshipId === action.payload)
       state.acceptedFriends = state.acceptedFriends.filter(
         (friend) => friend.friendshipId !== action.payload,
       )
       state.acceptedPage.results = state.acceptedFriends
-      state.acceptedPage.count = state.acceptedFriends.length
+      if (hadFriend) state.acceptedPage.count = Math.max(0, state.acceptedPage.count - 1)
     },
     removeRequestFromState(state, action) {
       state.incomingRequests = state.incomingRequests.filter((request) => request.id !== action.payload)

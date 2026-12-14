@@ -1,6 +1,14 @@
 {
   "rewrites": [
     {
+      "source": "/api/:path*",
+      "destination": "https://foody-backend-side.vercel.app/api/:path*"
+    },
+    {
+      "source": "/media/:path*",
+      "destination": "https://foody-backend-side.vercel.app/media/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
