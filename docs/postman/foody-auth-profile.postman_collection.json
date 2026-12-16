@@ -262,24 +262,24 @@
       "description": "Lifecycle examples. Run after login and friendship acceptance. Every unsafe cookie-authenticated request requires X-CSRFToken. Resolution automatically includes the authenticated user. Archive and restore create approval requests; run approval examples as the other active members to reach unanimous execution.",
       "item": [
         {
-          "name": "Resolve group and request first payer",
+          "name": "Preview group participants",
           "request": {
             "method": "POST",
             "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
             "body": { "mode": "raw", "raw": "{\n  \"participant_ids\": [\"{{receiverId}}\"]\n}", "options": { "raw": { "language": "json" } } },
             "url": "{{baseUrl}}/groups/resolve/",
-            "description": "The authenticated user is included automatically. When no canonical group exists and first_payer_id is omitted, the endpoint returns 200 FIRST_PAYER_REQUIRED without creating records."
+            "description": "The authenticated user is included automatically. When no canonical group exists, the endpoint returns 200 NEW without creating records."
           },
-          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('first payer selection returns 200', function () { pm.response.to.have.status(200); });", "pm.test('first payer is required when no group exists', function () { pm.expect(body.data.resolution_status).to.eql('FIRST_PAYER_REQUIRED'); });" ] } } ]
+          "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('participant preview returns 200', function () { pm.response.to.have.status(200); });", "pm.test('new participant combination is not yet persisted', function () { pm.expect(body.data.resolution_status).to.eql('NEW'); });" ] } } ]
         },
         {
-          "name": "Create group with selected first payer",
+          "name": "Create group with random first payer",
           "request": {
             "method": "POST",
             "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "X-CSRFToken", "value": "{{csrfToken}}" } ],
-            "body": { "mode": "raw", "raw": "{\n  \"participant_ids\": [\"{{receiverId}}\"],\n  \"first_payer_id\": \"{{receiverId}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "body": { "mode": "raw", "raw": "{\n  \"participant_ids\": [\"{{receiverId}}\"],\n  \"create\": true\n}", "options": { "raw": { "language": "json" } } },
             "url": "{{baseUrl}}/groups/resolve/",
-            "description": "Creates the group atomically with all memberships. The selected first payer must be one of the normalized participants."
+            "description": "Creates the group, chooses a first payer from all validated participants with an unbiased backend random choice, and persists the initial rotation atomically."
           },
           "event": [ { "listen": "test", "script": { "exec": [ "const body = pm.response.json();", "pm.test('group is created', function () { pm.response.to.have.status(201); });", "pm.collectionVariables.set('groupId', body.data.group_id);", "pm.test('created response exposes active lifecycle', function () { pm.expect(body.data.lifecycle_status).to.eql('active'); });" ] } } ]
         },

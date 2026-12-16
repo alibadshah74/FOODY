@@ -14,7 +14,7 @@ another participant, resets the first payer, or deletes group/payment history.
 After a participant exits, the original group is unavailable for new payment
 sessions. A remaining set of participants has a different canonical identity
 and can be resolved through `POST /api/v1/groups/resolve/` as a separate group
-after first-payer selection. The original group's persisted rotation, member
+after automatic first-payer selection. The original group's persisted rotation, member
 positions, current-membership reference, version, and first payer remain
 unchanged; the exited participant is never skipped or automatically replaced.
 
@@ -29,8 +29,12 @@ current-turn availability become false.
 
 Resolving an existing eligible group returns its saved rotation state. Selection
 order does not regenerate the rotation, reset the current payer, increment the
-version, or overwrite the first payer. New groups create their memberships and
-rotation in one transaction. Remaining participants create or resume an
+version, or overwrite the first payer. New groups choose the first payer with
+`secrets.choice()` from all validated participants and create the group,
+memberships, and initial rotation in one transaction. A preview request does not
+create a group; the explicit create request does. Repeated create requests
+return the persisted group and rotation. The legacy `first_payer_id` request
+field is ignored during rollout. Remaining participants create or resume an
 independent group identity; no rotation positions or payment obligations are
 transferred from the original group.
 

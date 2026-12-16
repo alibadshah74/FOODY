@@ -212,7 +212,7 @@ describe('API client and error handling', () => {
     await api.dashboardApi.get()
 
     await api.groupsApi.list({ page: 1 })
-    await api.groupsApi.resolve(['1', '2'], '2', { headers: { 'X-Test': 'yes' } })
+    await api.groupsApi.resolve(['1', '2'], { create: true, headers: { 'X-Test': 'yes' } })
     await api.groupsApi.resolve(['1', '2'], undefined, { groupName: ' Friday Chai Circle ', signal: 'test-signal' })
     await api.groupsApi.resolve(['1', '2'])
     await api.groupsApi.details('7', { skipAuthRefresh: true })
@@ -227,7 +227,7 @@ describe('API client and error handling', () => {
     }))
     expect(axiosPost).toHaveBeenCalledWith('groups/resolve/', {
       participant_ids: ['1', '2'],
-      first_payer_id: '2',
+      create: true,
     }, { headers: { 'X-Test': 'yes' } })
     expect(axiosPost).toHaveBeenCalledWith('groups/resolve/', {
       participant_ids: ['1', '2'],

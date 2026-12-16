@@ -72,11 +72,13 @@ from the server:
 
 Participant selection loads accepted-friend UUIDs and always prepends the
 authenticated user's UUID. The client never builds a canonical group key. It
-first posts `participant_ids` to `POST /groups/resolve/`; an
-`EXISTING` response opens `data.group_id`, while `FIRST_PAYER_REQUIRED` exposes
-the returned `eligible_first_payers` and submits the selected UUID in a second
-request. `CREATED`, concurrent `EXISTING`, archived, and lifecycle-conflict
-responses are handled from the server response.
+first posts `participant_ids` to `POST /groups/resolve/`; an `EXISTING`
+response opens `data.group_id`, while a `NEW` response previews the participants.
+The create action sends `create: true`. The backend selects the first payer with
+`secrets.choice()` and initializes the rotation atomically. The client never
+submits a payer choice. `CREATED`, concurrent `EXISTING`, archived, and
+lifecycle-conflict responses are handled from the server response. Older
+clients may still submit `first_payer_id`, which is ignored.
 
 ## Endpoint-to-component mapping
 

@@ -512,7 +512,6 @@ def _resolution_data(
     rotation,
     resolution_status,
     group=None,
-    eligible_first_payers=(),
     name=None,
 ):
     group_participants = _group_participants(group) if group is not None else participants
@@ -521,7 +520,6 @@ def _resolution_data(
         'name': group.name if group is not None else name,
         'participants': group_participants,
         'first_payer': group.first_payer if group is not None else None,
-        'eligible_first_payers': eligible_first_payers,
         'lifecycle_status': group.status if group is not None else None,
         'resolution_status': resolution_status,
         'rotation': rotation,
@@ -582,6 +580,14 @@ def _approval_required_response(operation):
     tags=['Groups'],
     operation_id='resolveGroup',
     summary='Resolve or create a group for selected participants',
+    description=(
+        'Without create=true, previews the participant combination and returns '
+        'NEW when no group exists. With create=true, creates the group and '
+        'persisted rotation atomically; the backend uniformly selects the first '
+        'payer from all validated participants. Existing groups always return '
+        'their saved rotation. The deprecated first_payer_id field is accepted '
+        'for rollout compatibility but is ignored.'
+    ),
     request=GroupResolutionRequestSerializer,
     parameters=[CSRF_HEADER],
     responses={
@@ -599,12 +605,13 @@ def _approval_required_response(operation):
 @permission_classes([IsAuthenticated])
 @throttle_classes([GroupResolutionRateThrottle])
 def resolve_group(request):
-    """Resolve an accessible group or create it after first-payer selection."""
+    """Resolve an existing group or create one with a random first payer."""
 
     request_serializer = GroupResolutionRequestSerializer(data=request.data)
     request_serializer.is_valid(raise_exception=True)
     participant_ids = request_serializer.validated_data['participant_ids']
-    first_payer_id = request_serializer.validated_data.get('first_payer_id')
+    legacy_first_payer_supplied = request.data.get('first_payer_id') is not None
+    should_create = request_serializer.validated_data['create'] or legacy_first_payer_supplied
     group_name = request_serializer.validated_data.get('name')
 
     try:
@@ -660,18 +667,17 @@ def resolve_group(request):
             status=status.HTTP_200_OK,
         )
 
-    if first_payer_id is None:
+    if not should_create:
         data = _serialized_resolution_data(
             request=request,
             participants=normalized_participants,
             rotation=lookup.rotation,
-            resolution_status='FIRST_PAYER_REQUIRED',
-            eligible_first_payers=normalized_participants,
+            resolution_status='NEW',
             name=group_name,
         )
         return success_response(
             data=data,
-            message='Select a first payer to create this group.',
+            message='A new group can be created for these participants.',
             status=status.HTTP_200_OK,
         )
 
@@ -679,7 +685,6 @@ def resolve_group(request):
         creation = create_group_if_missing_normalized(
             request.user,
             normalized_participants,
-            first_payer_id,
             name=group_name,
             existing=lookup,
         )

@@ -2,6 +2,11 @@
 
 Foody is a single-repository monolithic application. The React/Vite frontend and Django/DRF backend live in the same repository while remaining independently runnable during development.
 
+For new groups, the backend randomly selects the first payer from all validated
+participants and persists the initial circular rotation atomically. Group
+previews do not create groups, and reopening or retrying a group preserves its
+saved payer and rotation.
+
 ## Project structure
 
 ```text

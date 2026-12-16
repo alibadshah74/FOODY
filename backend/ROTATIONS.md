@@ -45,8 +45,12 @@ membership later becomes `exited`.
 first payer is invented by this migration. Once a `GroupRotation` exists, the
 Group model rejects changes to the stored first payer through its supported
 save path; the Group admin also exposes it as read-only. New group creation and
-active-group resolution initialize a valid saved first payer without changing
-the existing response envelope or lifecycle semantics.
+initializes a valid saved first payer without changing the existing response
+envelope or lifecycle semantics. For newly created groups, the creation service
+chooses that payer uniformly from all validated participants with
+`secrets.choice()` inside the group-creation transaction. A canonical-key race
+loser returns the winner's persisted payer and rotation. Existing groups and
+legacy rows are never rerandomized.
 
 An archived group may have a historical rotation snapshot without being
 activated. Permanent membership exit does not rewrite rotation members or the

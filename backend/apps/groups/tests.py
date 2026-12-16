@@ -765,7 +765,7 @@ class GroupCreationServiceTests(TestCase):
                 self.second_friend.id,
             ]),
         )
-        self.assertEqual(result.group.first_payer_id, self.second_friend.id)
+        self.assertIn(result.group.first_payer_id, {self.user.id, self.friend.id, self.second_friend.id})
         self.assertEqual(
             set(
                 GroupMembership.objects.filter(group=result.group)
@@ -779,33 +779,41 @@ class GroupCreationServiceTests(TestCase):
             3,
         )
 
-    def test_missing_first_payer_rejects_creation_without_persisting_data(self):
-        with self.assertRaises(ValidationError):
-            create_group_if_missing(
-                self.user,
-                [self.friend.id, self.second_friend.id],
-                None,
+    def test_first_payer_is_randomly_chosen_from_all_validated_participants(self):
+        participants = [self.user, self.friend, self.second_friend]
+        with patch('apps.groups.services.choice', return_value=self.user) as choose:
+            result = create_group_if_missing(self.user, [self.friend.id, self.second_friend.id])
+        choose.assert_called_once()
+        self.assertEqual(set(choose.call_args.args[0]), set(participants))
+        self.assertEqual(result.group.first_payer_id, self.user.id)
+
+    def test_random_choice_receives_every_participant_for_different_group_sizes(self):
+        extra_friends = [
+            User.objects.create(email=f'random-payer-{index}@example.com', name=f'Friend {index}')
+            for index in range(3)
+        ]
+        for friend in extra_friends:
+            Friendship.objects.create(
+                sender=self.user,
+                receiver=friend,
+                status=Friendship.Status.ACCEPTED,
             )
 
-        self.assertEqual(Group.objects.count(), 0)
-        self.assertEqual(GroupMembership.objects.count(), 0)
-
-    def test_first_payer_must_be_in_the_normalized_participant_set(self):
-        with self.assertRaises(ValidationError):
-            create_group_if_missing(
-                self.user,
-                [self.friend.id, self.second_friend.id],
-                self.outsider.id,
-            )
-
-        with self.assertRaises(ValidationError):
-            create_group_if_missing(
-                self.user,
-                [self.friend.id, self.second_friend.id],
-                uuid.uuid4(),
-            )
-
-        self.assertFalse(Group.objects.exists())
+        all_friends = [self.friend, self.second_friend, *extra_friends]
+        for size in (2, 3, 4, 5):
+            friend_subset = all_friends[:size - 1]
+            eligible = [self.user, *friend_subset]
+            with self.subTest(group_size=size), patch(
+                'apps.groups.services.choice',
+                side_effect=lambda candidates: candidates[-1],
+            ) as choose:
+                created = create_group_if_missing(
+                    self.user,
+                    [friend.id for friend in friend_subset],
+                )
+                candidates = choose.call_args.args[0]
+                self.assertEqual(set(candidates), set(eligible))
+                self.assertIn(created.group.first_payer_id, {user.id for user in eligible})
 
     def test_existing_group_is_returned_without_overwriting_first_payer(self):
         existing = self._create_existing_group(first_payer=self.friend)
@@ -939,12 +947,20 @@ class ConcurrentGroupCreationServiceTests(TransactionTestCase):
             finally:
                 close_old_connections()
 
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            results = list(executor.map(create_from_worker, first_payers))
+        choice_calls = []
+
+        def choose_candidate(candidates):
+            choice_calls.append(tuple(candidate.pk for candidate in candidates))
+            return candidates[0]
+
+        with patch('apps.groups.services.choice', side_effect=choose_candidate):
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                results = list(executor.map(create_from_worker, first_payers))
 
         self.assertCountEqual([created for created, _ in results], [True, False])
         self.assertEqual(len({group_id for _, group_id in results}), 1)
         self.assertEqual(Group.objects.count(), 1)
+        self.assertEqual(len(choice_calls), 1)
         self.assertEqual(GroupMembership.objects.count(), 3)
         self.assertEqual(GroupRotation.objects.count(), 1)
         self.assertEqual(RotationMember.objects.count(), 3)
@@ -1040,7 +1056,7 @@ class GroupResolutionApiTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertFalse(response.data['success'])
 
-    def test_missing_first_payer_returns_options_without_creating_group(self):
+    def test_preview_without_create_does_not_create_group(self):
         response = self._resolve({
             'participant_ids': [
                 str(self.second_friend.id),
@@ -1051,19 +1067,16 @@ class GroupResolutionApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.data['success'])
         data = response.data['data']
-        self.assertEqual(data['resolution_status'], 'FIRST_PAYER_REQUIRED')
+        self.assertEqual(data['resolution_status'], 'NEW')
         self.assertIsNone(data['group_id'])
-        self.assertEqual(
-            {item['id'] for item in data['eligible_first_payers']},
-            {str(self.user.id), str(self.friend.id), str(self.second_friend.id)},
-        )
         self.assertFalse(Group.objects.exists())
         self.assertFalse(GroupMembership.objects.exists())
 
-    def test_valid_first_payer_creates_group_and_returns_201(self):
-        response = self._resolve({
+    def test_create_without_first_payer_automatically_creates_group_and_returns_201(self):
+        with patch('apps.groups.services.choice', return_value=self.second_friend):
+            response = self._resolve({
             'participant_ids': [str(self.friend.id), str(self.second_friend.id)],
-            'first_payer_id': str(self.second_friend.id),
+            'create': True,
         })
 
         self.assertEqual(response.status_code, 201)
@@ -1118,15 +1131,17 @@ class GroupResolutionApiTests(TestCase):
         self.assertFalse(response.data['success'])
         self.assertFalse(Group.objects.exists())
 
-    def test_invalid_first_payer_returns_validation_error_without_creation(self):
-        response = self._resolve({
-            'participant_ids': [str(self.friend.id), str(self.second_friend.id)],
-            'first_payer_id': str(uuid.uuid4()),
-        })
+    def test_obsolete_first_payer_override_is_ignored(self):
+        with patch('apps.groups.services.choice', return_value=self.friend):
+            response = self._resolve({
+                'participant_ids': [str(self.friend.id), str(self.second_friend.id)],
+                'create': True,
+                'first_payer_id': 'not-a-payer-uuid',
+            })
 
-        self.assertEqual(response.status_code, 400)
-        self.assertFalse(response.data['success'])
-        self.assertEqual(Group.objects.count(), 0)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['data']['first_payer']['id'], str(self.friend.id))
+        self.assertEqual(Group.objects.count(), 1)
 
     def test_existing_group_returns_200_without_overwriting_first_payer(self):
         group = self._create_existing_group()

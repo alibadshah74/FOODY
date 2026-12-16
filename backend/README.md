@@ -1,5 +1,9 @@
 # Foody backend
 
+New groups use a backend-selected random first payer. The selection, group,
+memberships, and initial rotation are persisted in one transaction; previews do
+not create groups and subsequent requests reuse the saved rotation.
+
 The backend is a Django 5.2 and Django REST Framework application using PostgreSQL. It contains the custom user model, account registration/login, shared API infrastructure, and versioned API documentation. Domain business logic is implemented incrementally.
 
 ## Requirements

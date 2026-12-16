@@ -16,9 +16,10 @@ class GroupResolutionRequestSerializer(serializers.Serializer):
         required=True,
         allow_empty=False,
     )
-    first_payer_id = serializers.UUIDField(
+    create = serializers.BooleanField(
         required=False,
-        allow_null=True,
+        default=False,
+        help_text='Set true to create a new group and persist its random first payer and rotation.',
     )
     name = serializers.CharField(
         required=False,
@@ -47,7 +48,6 @@ class GroupResolutionDataSerializer(serializers.Serializer):
     name = serializers.CharField(allow_null=True)
     participants = GroupParticipantSerializer(many=True)
     first_payer = GroupParticipantSerializer(allow_null=True)
-    eligible_first_payers = GroupParticipantSerializer(many=True)
     lifecycle_status = serializers.ChoiceField(
         choices=Group.Status.choices,
         allow_null=True,

@@ -3,6 +3,7 @@
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
+from secrets import choice
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -783,7 +784,6 @@ def identify_existing_group_from_normalized(user, normalized_participants):
 def create_group_if_missing_normalized(
     user,
     normalized_participants,
-    first_payer_id,
     *,
     name=None,
     existing=None,
@@ -837,32 +837,56 @@ def create_group_if_missing_normalized(
             rotation=existing.rotation,
         )
 
-    if first_payer_id is None:
-        raise ValidationError({
-            'first_payer': 'A first payer must be selected before creating a group.'
-        })
-
-    raw_first_payer_id = getattr(first_payer_id, 'pk', first_payer_id)
-    try:
-        normalized_first_payer_id = uuid.UUID(str(raw_first_payer_id))
-    except (AttributeError, TypeError, ValueError) as exc:
-        raise ValidationError({
-            'first_payer': 'The selected first payer must be a valid UUID.'
-        }) from exc
-
-    participants_by_id = {
-        uuid.UUID(str(participant.id)): participant
-        for participant in normalized_participants
-    }
-    first_payer = participants_by_id.get(normalized_first_payer_id)
-    if first_payer is None:
-        raise ValidationError({
-            'first_payer': 'The selected first payer must be a group participant.'
-        })
-
     canonical_key = generate_canonical_group_key(normalized_ids)
     try:
         with transaction.atomic():
+            # Lock the complete participant set in canonical order. Identical
+            # combinations serialize even when different members initiate the
+            # request, so a waiter sees the committed group before choosing.
+            list(
+                User.objects
+                .select_for_update()
+                .filter(pk__in=normalized_ids)
+                .order_by('pk')
+                .values_list('pk', flat=True)
+            )
+            locked_lookup = _identify_existing_group_for_normalized_participants(
+                user,
+                normalized_participants,
+            )
+            if locked_lookup.status in {
+                GroupLookupStatus.ACTIVE,
+                GroupLookupStatus.ARCHIVED,
+                GroupLookupStatus.PERMANENTLY_EXITED,
+            }:
+                if (
+                    locked_lookup.status != GroupLookupStatus.PERMANENTLY_EXITED
+                    and (
+                        locked_lookup.status == GroupLookupStatus.ARCHIVED
+                        or is_group_available_for_new_payment_sessions(locked_lookup.group)
+                    )
+                ):
+                    initialized = initialize_group_rotation(locked_lookup.group)
+                    return GroupCreationResult(
+                        group=initialized.group,
+                        created=False,
+                        status=locked_lookup.status,
+                        participant_ids=locked_lookup.participant_ids,
+                        rotation=initialized.state,
+                    )
+                return GroupCreationResult(
+                    group=locked_lookup.group,
+                    created=False,
+                    status=locked_lookup.status,
+                    participant_ids=locked_lookup.participant_ids,
+                    rotation=locked_lookup.rotation,
+                )
+
+            # The first payer is chosen only after the canonical lookup above
+            # established that no group exists. The group-key uniqueness
+            # constraint remains the concurrency arbiter; a losing request
+            # returns the winner's persisted rotation below.
+            first_payer = choice(tuple(normalized_participants))
             group = Group.objects.create(
                 group_key=canonical_key,
                 name=normalized_name,
@@ -902,8 +926,12 @@ def create_group_if_missing_normalized(
     )
 
 
-def create_group_if_missing(user, participant_ids, first_payer_id, name=None):
-    """Validate participants, then create or reuse their immutable group."""
+def create_group_if_missing(user, participant_ids, first_payer_id=None, name=None):
+    """Validate participants, then create or reuse their immutable group.
+
+    ``first_payer_id`` remains accepted for old internal callers but is
+    intentionally ignored; payer selection is always server controlled.
+    """
 
     normalized_participants = validate_and_normalize_participants(
         user,
@@ -912,7 +940,6 @@ def create_group_if_missing(user, participant_ids, first_payer_id, name=None):
     return create_group_if_missing_normalized(
         user,
         normalized_participants,
-        first_payer_id,
         name=name,
     )
 

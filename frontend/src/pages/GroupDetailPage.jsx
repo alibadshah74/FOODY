@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { Avatar } from '../components/Avatar'
 import { GroupDetailsSkeleton } from '../components/skeletons/PageSkeletons'
@@ -52,6 +52,9 @@ function RotationDiagram({ members, currentPayerId, nextPayerId }) {
 
 export function GroupDetailPage() {
   const { groupId } = useParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [showNewGroupNotice] = useState(() => Boolean(location.state?.newGroupCreated))
   const dispatch = useDispatch()
   const authUser = useSelector((state) => state.auth.user)
   const cachedDetails = useSelector((state) => state.groups.details[groupId])
@@ -65,6 +68,12 @@ export function GroupDetailPage() {
   useEffect(() => {
     cachedDetailsRef.current = cachedDetails
   }, [cachedDetails])
+
+  useEffect(() => {
+    if (location.state?.newGroupCreated) {
+      navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
+    }
+  }, [location.pathname, location.search, location.state, navigate])
 
   const loadGroup = useCallback(() => {
     const currentRequest = ++requestId.current
@@ -128,6 +137,7 @@ export function GroupDetailPage() {
   return (
     <DashboardLayout pageTitle={`Groups / ${groupName}`} activeNav="Groups">
       <div className="group-dashboard-page">
+        {showNewGroupNotice && currentPayer && <section className="group-payment-success" role="status"><p>Your first payer has been randomly selected!</p><div className="group-current-payer-row"><Avatar src={currentPayer.profile_image} name={currentPayer.display_name} sizeClass="h-10 w-10" /><strong>{currentPayer.display_name}</strong></div></section>}
         {!details.operational && <p className="group-payment-success" role="status">This group is {details.lifecycle_status} and remains available for historical viewing.</p>}
         {state.error && <p className="payment-form-error" role="alert">{state.error}</p>}
         <section className="group-dashboard-heading" aria-labelledby="group-dashboard-title">

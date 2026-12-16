@@ -140,30 +140,36 @@ test('two authenticated users complete friendship, group rotation, payments, and
     await expect(page).toHaveURL(/\/groups\/preview$/)
     await expect(page.getByRole('heading', { name: 'Your circle, ready to go.' })).toBeVisible({ timeout: 10000 })
     await expect(page.getByLabel('Group name', { exact: true })).toHaveText('Phase Eleven Shared Table')
-    await page.getByRole('radio', { name: `Select ${userA.name} as first payer` }).check()
+    await expect(page.getByText('First payer is selected automatically')).toBeVisible()
+    await expect(page.getByRole('radio')).toHaveCount(0)
     await page.getByRole('button', { name: 'Create Group' }).click()
     await expect(page).toHaveURL(/\/groups\/[0-9a-f-]{36}$/i)
     const groupUrl = new URL(page.url())
     const groupPath = groupUrl.pathname
     await expect(page.getByRole('heading', { name: 'Phase Eleven Shared Table' })).toBeVisible()
     await expect(page.getByRole('heading', { name: /Payment rotation/ })).toBeVisible({ timeout: 10000 })
-    await expect(page.getByRole('link', { name: 'Confirm Payment' })).toBeVisible()
+    await expect(page.getByRole('status')).toContainText('Your first payer has been randomly selected!')
+    const firstPayerName = (await page.locator('#current-payer-heading').innerText()).replace(' (you)', '')
+    expect([userA.name, userB.name]).toContain(firstPayerName)
+    const firstPayerPage = firstPayerName === userA.name ? page : pageB
+    const secondPayerPage = firstPayerPage === page ? pageB : page
+    if (firstPayerPage === pageB) await pageB.goto(groupPath)
+    await expect(firstPayerPage.getByRole('link', { name: 'Confirm Payment' })).toBeVisible()
+    await firstPayerPage.getByRole('link', { name: 'Confirm Payment' }).click()
+    await firstPayerPage.getByLabel('Amount').fill('125.50')
+    await firstPayerPage.getByRole('button', { name: 'Confirm Payment' }).click()
+    await expect(firstPayerPage).toHaveURL(new RegExp(`${groupPath.replaceAll('/', '\\/')}(?:\\?.*)?$`))
+    await expect(firstPayerPage.getByText(/1 payments recorded/)).toBeVisible()
 
-    await page.getByRole('link', { name: 'Confirm Payment' }).click()
-    await expect(page).toHaveURL(/\/confirm-payment$/)
-    await page.getByLabel('Amount').fill('125.50')
-    await page.getByRole('button', { name: 'Confirm Payment' }).click()
-    await expect(page).toHaveURL(new RegExp(`${groupPath.replaceAll('/', '\\/')}(?:\\?.*)?$`))
-    await expect(page.getByText(/1 payments recorded/)).toBeVisible()
-
-    await pageB.goto(groupPath)
-    await expect(pageB.getByRole('heading', { name: `${userB.name} (you)` })).toBeVisible({ timeout: 10000 })
-    await expect(pageB.getByRole('link', { name: 'Confirm Payment' })).toBeVisible()
-    await pageB.getByRole('link', { name: 'Confirm Payment' }).click()
-    await pageB.getByLabel('Amount').fill('88.25')
-    await pageB.getByRole('button', { name: 'Confirm Payment' }).click()
-    await expect(pageB).toHaveURL(new RegExp(`${groupPath.replaceAll('/', '\\/')}(?:\\?.*)?$`))
-    await expect(pageB.getByText(/2 payments recorded/)).toBeVisible()
+    await secondPayerPage.goto(groupPath)
+    const secondPayerName = firstPayerName === userA.name ? userB.name : userA.name
+    await expect(secondPayerPage.getByRole('heading', { name: `${secondPayerName} (you)` })).toBeVisible({ timeout: 10000 })
+    await expect(secondPayerPage.getByRole('link', { name: 'Confirm Payment' })).toBeVisible()
+    await secondPayerPage.getByRole('link', { name: 'Confirm Payment' }).click()
+    await secondPayerPage.getByLabel('Amount').fill('88.25')
+    await secondPayerPage.getByRole('button', { name: 'Confirm Payment' }).click()
+    await expect(secondPayerPage).toHaveURL(new RegExp(`${groupPath.replaceAll('/', '\\/')}(?:\\?.*)?$`))
+    await expect(secondPayerPage.getByText(/2 payments recorded/)).toBeVisible()
 
     await page.goto('/profile')
     await expect(page.getByRole('heading', { name: 'Profile & settings' })).toBeVisible({ timeout: 10000 })
@@ -174,7 +180,7 @@ test('two authenticated users complete friendship, group rotation, payments, and
     await expect(page.getByRole('status')).toContainText('Profile photo updated.')
 
     await pageB.goto(groupPath)
-    await expect(pageB.getByRole('heading', { name: userA.name, exact: true })).toBeVisible({ timeout: 10000 })
+    await expect(pageB.getByRole('heading', { name: `${firstPayerName}${firstPayerName === userB.name ? ' (you)' : ''}`, exact: true })).toBeVisible({ timeout: 10000 })
   } finally {
     await userBContext.close().catch(() => {})
   }

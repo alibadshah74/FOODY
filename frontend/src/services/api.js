@@ -282,11 +282,15 @@ export const dashboardApi = {
 
 export const groupsApi = {
   list: (params = {}) => getJson('groups/', { params }),
-  resolve: (participantIds, firstPayerId = undefined, config = {}) => {
-    const { groupName, ...requestConfig } = config ?? {}
+  resolve: (participantIds, options, config = {}) => {
+    // Accept the former (firstPayerId, config) call shape during rollout, but
+    // never forward the caller-supplied payer to the backend.
+    const legacyCall = typeof options === 'string' || options == null
+    const normalizedOptions = legacyCall ? config : options
+    const { groupName, create = false, ...requestConfig } = normalizedOptions ?? {}
     return apiClient.post('groups/resolve/', {
       participant_ids: participantIds,
-      ...(firstPayerId ? { first_payer_id: firstPayerId } : {}),
+      ...(create ? { create: true } : {}),
       ...(groupName?.trim() ? { name: groupName.trim() } : {}),
     }, requestConfig).then(unwrapApiResponse)
   },
